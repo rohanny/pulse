@@ -14,7 +14,7 @@ class HydrationRepository(
     private val dao: HydrationDao
 ) {
     constructor(context: Context) : this(
-        HydroPulseDatabase.getDatabase(context).hydrationDao()
+        PulseDatabase.getDatabase(context).hydrationDao()
     )
 
     fun observeSettings(): Flow<UserSettings> =

@@ -14,12 +14,12 @@ import com.example.model.WaterLog
     version = 2,
     exportSchema = false
 )
-abstract class HydroPulseDatabase : RoomDatabase() {
+abstract class PulseDatabase : RoomDatabase() {
     abstract fun hydrationDao(): HydrationDao
 
     companion object {
         @Volatile
-        private var INSTANCE: HydroPulseDatabase? = null
+        private var INSTANCE: PulseDatabase? = null
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -32,12 +32,12 @@ abstract class HydroPulseDatabase : RoomDatabase() {
             }
         }
 
-        fun getDatabase(context: Context): HydroPulseDatabase {
+        fun getDatabase(context: Context): PulseDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
-                    HydroPulseDatabase::class.java,
-                    "hydropulse_database"
+                    PulseDatabase::class.java,
+                    "pulse_database"
                 )
                     .addMigrations(MIGRATION_1_2)
                     .build()

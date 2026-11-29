@@ -22,7 +22,7 @@ val PlusJakartaSansFontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Bold)
 )
 
-fun buildHydroPulseTypography(scale: Float = 0.90f): Typography {
+fun buildPulseTypography(scale: Float = 0.90f): Typography {
     val factor = scale.coerceIn(0.80f, 1.25f)
     return Typography(
         displayLarge = TextStyle(

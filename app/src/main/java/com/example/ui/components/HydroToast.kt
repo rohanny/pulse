@@ -3,10 +3,12 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -59,7 +61,7 @@ fun HydroToastHost(
 ) {
     LaunchedEffect(message) {
         if (message != null) {
-            delay(2800L)
+            delay(2600L)
             onDismiss()
         }
     }
@@ -87,20 +89,23 @@ fun HydroToastHost(
             enter = slideInVertically(
                 animationSpec = spring(
                     dampingRatio = 0.72f,
-                    stiffness = 150f
+                    stiffness = 420f
                 ),
-                initialOffsetY = { -it * 2 }
-            ) + fadeIn(tween(320)) + scaleIn(
-                initialScale = 0.92f,
-                animationSpec = tween(320)
-            ),
+                initialOffsetY = { -it }
+            ) + scaleIn(
+                initialScale = 0.85f,
+                animationSpec = spring(
+                    dampingRatio = 0.72f,
+                    stiffness = 420f
+                )
+            ) + fadeIn(tween(150)),
             exit = slideOutVertically(
-                animationSpec = tween(360),
-                targetOffsetY = { -it * 2 }
-            ) + fadeOut(tween(300)) + scaleOut(
-                targetScale = 0.94f,
-                animationSpec = tween(300)
-            )
+                animationSpec = tween(200),
+                targetOffsetY = { -it }
+            ) + scaleOut(
+                targetScale = 0.9f,
+                animationSpec = tween(180)
+            ) + fadeOut(tween(150))
         ) {
             val lastMessage = remember { mutableStateOf(message.orEmpty()) }
             if (message != null) SideEffect { lastMessage.value = message }

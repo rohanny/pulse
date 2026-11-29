@@ -4,7 +4,13 @@ import android.content.Context
 import com.example.model.UserSettings
 import com.example.model.todayDateKey
 
-data class IntervalWindow(val id: String, val start: Long, val end: Long, val minutes: Long)
+data class IntervalWindow(
+    val id: String,
+    val start: Long,
+    val end: Long,
+    val minutes: Long,
+    val days: Set<Int> = setOf(1, 2, 3, 4, 5, 6, 7)
+)
 
 // Both endpoints can trigger an alert, including the end minute of an overnight window.
 private fun containsMinute(start: Long, end: Long, minute: Long): Boolean =
@@ -71,7 +77,8 @@ class ReminderPrefsStore(context: Context) {
         val encoded = org.json.JSONArray()
         for (window in windows) {
             encoded.put(org.json.JSONObject().put("id", window.id).put("start", window.start)
-                .put("end", window.end).put("minutes", window.minutes))
+                .put("end", window.end).put("minutes", window.minutes)
+                .put("days", org.json.JSONArray(window.days.sorted())))
         }
         prefs.edit()
             .putString(KEY_REMINDER_MODE, mode)
@@ -97,7 +104,13 @@ class ReminderPrefsStore(context: Context) {
             val array = org.json.JSONArray(storedWindows)
             List(array.length()) { index ->
                 val item = array.getJSONObject(index)
-                IntervalWindow(item.getString("id"), item.getLong("start"), item.getLong("end"), item.getLong("minutes"))
+                val daysArr = item.optJSONArray("days")
+                val days = if (daysArr != null) {
+                    (0 until daysArr.length()).map { daysArr.getInt(it) }.toSet().ifEmpty { setOf(1, 2, 3, 4, 5, 6, 7) }
+                } else {
+                    setOf(1, 2, 3, 4, 5, 6, 7)
+                }
+                IntervalWindow(item.getString("id"), item.getLong("start"), item.getLong("end"), item.getLong("minutes"), days)
             }
         } else if (mode == LocalReminderSnapshot.REMINDER_MODE_INTERVAL || mode == LocalReminderSnapshot.REMINDER_MODE_BOTH) {
             listOf(IntervalWindow("legacy", start, end, minutes))
@@ -124,7 +137,7 @@ class ReminderPrefsStore(context: Context) {
     }
 
     private companion object {
-        const val PREFS_NAME = "hydropulse_reminder_prefs"
+        const val PREFS_NAME = "pulse_reminder_prefs"
         const val KEY_REMINDERS_ENABLED = "reminders_enabled"
         const val KEY_INTERVAL_MINUTES = "interval_minutes"
         const val KEY_START_MINUTES = "start_minutes"

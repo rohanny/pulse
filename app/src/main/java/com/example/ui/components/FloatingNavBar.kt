@@ -71,7 +71,7 @@ fun FloatingPillNavigationBar(
     if (items.isEmpty()) return
 
     val isDark = LocalIsDarkTheme.current
-    val dockShape = remember { RoundedCornerShape(32.dp) }
+    val dockShape = remember { RoundedCornerShape(23.dp) }
     val glassSurfaceTint = MaterialTheme.colorScheme.surface.copy(
         alpha = if (isDark) 0.42f else 0.36f
     )
@@ -86,14 +86,14 @@ fun FloatingPillNavigationBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+            .padding(horizontal = 52.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = 360.dp)
+                .widthIn(max = 240.dp)
                 .fillMaxWidth()
-                .height(62.dp)
+                .height(46.dp)
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { dockShape },
@@ -111,7 +111,7 @@ fun FloatingPillNavigationBar(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(5.dp)
+                    .padding(3.dp)
             ) {
                 val safeIndex = selectedIndex.coerceIn(0, items.lastIndex)
                 val slotWidth = maxWidth / items.size
@@ -130,7 +130,7 @@ fun FloatingPillNavigationBar(
                         .offset(x = indicatorOffset)
                         .width(slotWidth)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(27.dp))
+                        .clip(RoundedCornerShape(22.dp))
                         .background(
                             MaterialTheme.colorScheme.primaryContainer.copy(
                                 alpha = if (isDark) 0.68f else 0.74f
@@ -139,7 +139,7 @@ fun FloatingPillNavigationBar(
                         .border(
                             width = 0.8.dp,
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
-                            shape = RoundedCornerShape(27.dp)
+                            shape = RoundedCornerShape(22.dp)
                         )
                 )
 
@@ -192,14 +192,14 @@ fun FloatingPillNavigationBar(
                                     contentDescription = item.label,
                                     tint = iconTint,
                                     modifier = Modifier
-                                        .size(20.dp)
+                                        .size(16.dp)
                                         .graphicsLayer {
                                             scaleX = iconScale
                                             scaleY = iconScale
                                             translationY = if (selected) -1.dp.toPx() else 0f
                                         }
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
+                                Spacer(modifier = Modifier.height(1.dp))
                                 Text(
                                     text = item.label,
                                     style = MaterialTheme.typography.labelSmall,

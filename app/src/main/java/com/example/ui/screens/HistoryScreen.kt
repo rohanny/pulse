@@ -189,12 +189,13 @@ fun HistoryScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Daily goal",
+                            text = "Daily hydration goal",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onBackground
                         )
+                        val snappedDisplayMl = ((sliderGoal / 250f).roundToInt() * 250).coerceIn(1000, 5000)
                         Text(
-                            text = "${sliderGoal.roundToInt()} ml",
+                            text = formatGoalLiters(snappedDisplayMl),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
@@ -202,12 +203,15 @@ fun HistoryScreen(
                     }
                     Slider(
                         value = sliderGoal,
-                        onValueChange = { sliderGoal = it },
+                        onValueChange = {
+                            sliderGoal = ((it / 250f).roundToInt() * 250f).coerceIn(1000f, 5000f)
+                        },
                         onValueChangeFinished = {
-                            val snapped = ((sliderGoal / 100f).roundToInt() * 100L).coerceIn(1000L, 5000L)
+                            val snapped = ((sliderGoal / 250f).roundToInt() * 250L).coerceIn(1000L, 5000L)
                             onUpdateGoal(snapped)
                         },
-                        valueRange = 1000f..5000f
+                        valueRange = 1000f..5000f,
+                        steps = 15
                     )
                 }
             }
@@ -296,4 +300,13 @@ private fun computeStreakDays(
         }
     }
     return streak
+}
+
+private fun formatGoalLiters(ml: Int): String {
+    val liters = ml / 1000f
+    return when {
+        ml % 1000 == 0 -> "${ml / 1000} L"
+        ml % 500 == 0 -> String.format(java.util.Locale.US, "%.1f L", liters)
+        else -> String.format(java.util.Locale.US, "%.2f L", liters)
+    }
 }

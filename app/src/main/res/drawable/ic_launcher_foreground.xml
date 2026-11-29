@@ -1,29 +1,12 @@
-<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-
-    <!-- Outer water droplet -->
-    <path android:pathData="M54,24 C54,24 32,49 32,63 C32,75.15 41.85,85 54,85 C66.15,85 76,75.15 76,63 C76,49 54,24 54,24 Z">
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M54,31 C51,38 40,46 40,54 C40,62 46,67 54,67 C62,67 68,61 68,54 C68,46 58,37 54,31 Z">
         <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="54"
-                android:endY="85"
-                android:startX="54"
-                android:startY="24"
-                android:type="linear">
-                <item android:color="#4FC3F7" android:offset="0.0" />
-                <item android:color="#0288D1" android:offset="1.0" />
-            </gradient>
+            <gradient android:startX="62" android:startY="35" android:endX="45" android:endY="66" android:startColor="#CBEAFF" android:endColor="#98D1FA" />
         </aapt:attr>
     </path>
-
-    <!-- Subtle inner highlight -->
-    <path
-        android:fillColor="#40FFFFFF"
-        android:pathData="M43,62 C43,55 48,47 50,43 C44,50 40,57 40,63 C40,70 44.5,75.5 50,77.5 C45.8,74.8 43,69 43,62 Z" />
-
+    <path android:fillColor="#82C5F3" android:pathData="M54,31 C51,38 40,46 40,54 C40,61 45,66 53,67 C47,63 45,58 46,52 C47,45 51,37 54,31 Z" />
+    <path android:fillColor="#F7FDFF" android:pathData="M58,43 C58.6,42.4 59.4,42.6 60,43.3 L62.4,46.6 C63.1,47.7 61.7,48.8 60.9,47.8 L58.1,44.5 Q57.5,43.7 58,43 Z" />
 </vector>

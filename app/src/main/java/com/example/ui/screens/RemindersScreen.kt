@@ -72,6 +72,7 @@ fun RemindersScreen(
     var end by rememberSaveable { mutableLongStateOf(0) }
     var minutes by rememberSaveable { mutableLongStateOf(settings.intervalMinutes) }
     var pickingDuration by rememberSaveable { mutableStateOf(false) }
+    var selectedDays by rememberSaveable { mutableStateOf(setOf(1, 2, 3, 4, 5, 6, 7)) }
     val clock = DateFormat.getTimeFormat(context)
     fun label(value: Long): String = clock.format(Calendar.getInstance().apply {
         set(Calendar.HOUR_OF_DAY, (value / 60).toInt())
@@ -84,16 +85,46 @@ fun RemindersScreen(
         start = if (kind == Editor.Window) window?.start ?: settings.startMinutesFromMidnight else existing ?: 480L
         end = window?.end ?: settings.endMinutesFromMidnight
         minutes = window?.minutes ?: settings.intervalMinutes
+        selectedDays = window?.days ?: setOf(1, 2, 3, 4, 5, 6, 7)
         editor = kind
     }
 
+    var pendingTimePick by remember { mutableStateOf<Triple<String, Long, (Long) -> Unit>?>(null) }
+
     fun pick(title: String, value: Long, save: (Long) -> Unit) {
-        TimePickerDialog(context, { _, hour, minute -> save(hour * 60L + minute) },
-            (value / 60).toInt(), (value % 60).toInt(), DateFormat.is24HourFormat(context)
-        ).apply {
-            setTitle(title)
-            show()
-        }
+        pendingTimePick = Triple(title, value, save)
+    }
+
+    pendingTimePick?.let { (title, value, save) ->
+        val timePickerState = rememberTimePickerState(
+            initialHour = (value / 60).toInt().coerceIn(0, 23),
+            initialMinute = (value % 60).toInt().coerceIn(0, 59),
+            is24Hour = DateFormat.is24HourFormat(context)
+        )
+        AlertDialog(
+            onDismissRequest = { pendingTimePick = null },
+            title = { Text(title) },
+            text = {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    TimePicker(state = timePickerState)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        save(timePickerState.hour * 60L + timePickerState.minute)
+                        pendingTimePick = null
+                    }
+                ) {
+                    Text("OK")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingTimePick = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     fun savePlan(updatedWindows: List<IntervalWindow>, fixed: List<Long>) {
@@ -138,10 +169,43 @@ fun RemindersScreen(
             )
         }
         if (!hasNotificationPermission || (!settings.remindersEnabled && rows.isNotEmpty())) item {
-            TextButton(onClick = {
-                if (!hasNotificationPermission) onRequestNotificationPermission()
-                else onUpdateSettings({ it.copy(remindersEnabled = true) }, null)
-            }) { Text(if (!hasNotificationPermission) "Allow notifications" else "Resume reminders") }
+            Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                color = scheme.primaryContainer.copy(alpha = 0.65f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = if (!hasNotificationPermission) "Notifications are off" else "Reminders are paused",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = scheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = if (!hasNotificationPermission) "Allow notifications to receive hydration alerts." else "Resume to get your scheduled alerts.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            if (!hasNotificationPermission) onRequestNotificationPermission()
+                            else onUpdateSettings({ it.copy(remindersEnabled = true) }, null)
+                        },
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
+                    ) {
+                        Text(if (!hasNotificationPermission) "Allow" else "Resume")
+                    }
+                }
+            }
         }
         item {
             Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -179,7 +243,20 @@ fun RemindersScreen(
                             Text(if (row.window != null) "${label(row.start)} – ${label(row.window.end)}" else label(row.start),
                                 style = MaterialTheme.typography.headlineMedium)
                             val overnight = row.window != null && row.window.end < row.start
-                            Text(if (row.window != null) "Every ${row.window.minutes} min" + (if (overnight) " · Overnight" else "") else "Fixed time",
+                            val subtitle = if (row.window != null) {
+                                val w = row.window
+                                val is24h = w.start == w.end
+                                val spanMin = when {
+                                    is24h -> 1440L
+                                    w.end > w.start -> w.end - w.start
+                                    else -> (1440L - w.start) + w.end
+                                }
+                                val count = (spanMin / w.minutes).coerceAtLeast(1L)
+                                "Every ${w.minutes} min · $count reminders" + (if (overnight) " · Overnight" else "")
+                            } else {
+                                "Fixed time"
+                            }
+                            Text(subtitle,
                                 style = MaterialTheme.typography.bodyMedium)
                         }
                         Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp))
@@ -209,79 +286,247 @@ fun RemindersScreen(
                     }
                     Editor.Fixed, Editor.Window -> {
                         if (sheet == Editor.Fixed) {
-                            SheetRow("Time", label(start)) { pick("Alert time", start) { start = it } }
-                        } else {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SheetRow("From", label(start), Modifier.weight(1f)) { pick("Start time", start) { start = it } }
-                                SheetRow("Until", label(end), Modifier.weight(1f)) { pick("End time", end) { end = it } }
-                            }
-                            if (end < start) Hint("Ends the following day")
-                            Text("Repeat every", style = MaterialTheme.typography.titleMedium)
-                            val presets = listOf(15L, 30L, 45L, 60L, 90L, 120L)
-                            val custom = minutes !in presets
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                presets.forEach { duration ->
-                                    FilterChip(selected = minutes == duration,
-                                        onClick = { minutes = duration },
-                                        label = { Text("$duration min") })
+                            // Top time header + Edit pill (matching Pixel Clock sheet)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = label(start),
+                                    style = MaterialTheme.typography.displaySmall,
+                                    color = scheme.onSurface
+                                )
+                                FilledTonalButton(
+                                    onClick = { pick("Alert time", start) { start = it } },
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
+                                ) {
+                                    Text("Edit")
                                 }
-                                FilterChip(selected = custom, onClick = { pickingDuration = true },
-                                    label = { Text(if (custom) "$minutes min · Custom" else "Custom") })
-                            }
-                            if (pickingDuration) {
-                                var draft by rememberSaveable { mutableIntStateOf(minutes.toInt()) }
-                                AlertDialog(onDismissRequest = { pickingDuration = false },
-                                    title = { Text("Interval in minutes") },
-                                    text = {
-                                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                            AndroidView(factory = { ctx ->
-                                                NumberPicker(ctx).apply {
-                                                    minValue = 15
-                                                    maxValue = 480
-                                                    wrapSelectorWheel = false
-                                                    descendantFocusability = NumberPicker.FOCUS_BLOCK_DESCENDANTS
-                                                    value = draft
-                                                    setOnValueChangedListener { _, _, value -> draft = value }
-                                                }
-                                            })
-                                        }
-                                    },
-                                    confirmButton = {
-                                        TextButton(onClick = {
-                                            minutes = draft.toLong()
-                                            pickingDuration = false
-                                        }) { Text("Use interval") }
-                                    },
-                                    dismissButton = {
-                                        TextButton(onClick = { pickingDuration = false }) { Text("Cancel") }
-                                    })
                             }
                         }
-                        val duplicate = sheet == Editor.Fixed && start != original && start in activeTimes
-                        val conflict = if (sheet == Editor.Window) windows.firstOverlap(start, end, windowId) else null
-                        val buttonColors = ButtonDefaults.buttonColors()
-                        if (duplicate) Hint("There is already a fixed alert at this time.")
-                        Button(onClick = {
-                            if (conflict != null) {
-                                Toast.makeText(context, "Times overlap", Toast.LENGTH_SHORT).show()
-                            } else if (sheet == Editor.Window) {
-                                val updated = IntervalWindow(windowId ?: java.util.UUID.randomUUID().toString(), start, end, minutes)
-                                savePlan(windows.filter { it.id != windowId } + updated, activeTimes)
-                            } else {
-                                savePlan(windows, activeTimes.filter { it != original } + start)
+
+                        // 7 rounded-square day-of-week chips (M T W T F S S) for both Fixed and Window
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf("M", "T", "W", "T", "F", "S", "S").forEachIndexed { index, day ->
+                                val dayNumber = index + 1
+                                val selected = dayNumber in selectedDays
+                                Surface(
+                                    onClick = {
+                                        selectedDays = if (selected) {
+                                            if (selectedDays.size > 1) selectedDays - dayNumber else selectedDays
+                                        } else {
+                                            selectedDays + dayNumber
+                                        }
+                                    },
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                                    color = if (selected) scheme.primaryContainer else scheme.surfaceVariant,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = day,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
-                        }, enabled = !duplicate,
-                            colors = if (conflict == null) buttonColors else buttonColors.copy(
-                                containerColor = buttonColors.disabledContainerColor,
-                                contentColor = buttonColors.disabledContentColor
-                            ),
-                            modifier = Modifier.fillMaxWidth()) { Text("Save alert") }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            TextButton(onClick = { editor = null }) { Text("Cancel") }
-                            if (original != null) TextButton(onClick = {
-                                if (sheet == Editor.Window) savePlan(windows.filter { it.id != windowId }, activeTimes)
-                                else savePlan(windows, activeTimes.filter { it != original })
-                            }) { Text("Remove alert", color = scheme.error) }
+                        }
+
+                        // Grouped settings card
+                        Surface(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                            color = scheme.surfaceVariant.copy(alpha = 0.7f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column {
+                                if (sheet == Editor.Window) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { pick("Start time", start) { start = it } }
+                                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Outlined.Schedule, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                        Spacer(Modifier.width(12.dp))
+                                        Text("Start time", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                        Text(label(start), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                                    }
+                                    HorizontalDivider(thickness = 0.5.dp, color = scheme.outline.copy(alpha = 0.3f))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { pick("End time", end) { end = it } }
+                                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Outlined.Schedule, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                        Spacer(Modifier.width(12.dp))
+                                        Text("End time", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                        Text(label(end), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                                    }
+                                    HorizontalDivider(thickness = 0.5.dp, color = scheme.outline.copy(alpha = 0.3f))
+                                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Outlined.Timelapse, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                            Spacer(Modifier.width(12.dp))
+                                            Text("Repeat every", style = MaterialTheme.typography.bodyLarge)
+                                        }
+                                        Spacer(Modifier.height(10.dp))
+                                        val presets = listOf(15L, 30L, 45L, 60L, 90L, 120L)
+                                        val custom = minutes !in presets
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            presets.forEach { duration ->
+                                                FilterChip(
+                                                    selected = minutes == duration,
+                                                    onClick = { minutes = duration },
+                                                    label = { Text("$duration min") }
+                                                )
+                                            }
+                                            FilterChip(
+                                                selected = custom,
+                                                onClick = { pickingDuration = true },
+                                                label = { Text(if (custom) "$minutes min · Custom" else "Custom") }
+                                            )
+                                        }
+                                    }
+                                    HorizontalDivider(thickness = 0.5.dp, color = scheme.outline.copy(alpha = 0.3f))
+                                    val nowCal = Calendar.getInstance()
+                                    val nowMinutes = nowCal.get(Calendar.HOUR_OF_DAY) * 60L + nowCal.get(Calendar.MINUTE)
+                                    val spanMin = when {
+                                        start == end -> 1440L
+                                        end > start -> end - start
+                                        else -> (1440L - start) + end
+                                    }
+                                    val step = minutes.coerceAtLeast(1L)
+                                    val totalCount = (spanMin / step).coerceAtLeast(1L)
+                                    val remainingToday = (0 until totalCount.toInt()).count { i ->
+                                        val fireMin = (start + i * step) % 1440L
+                                        if (end > start) fireMin >= nowMinutes else true
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Outlined.NotificationsActive, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                        Spacer(Modifier.width(12.dp))
+                                        Text("Reminders today", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                        Text("$remainingToday of $totalCount left", style = MaterialTheme.typography.bodyMedium, color = scheme.primary)
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Outlined.NotificationsActive, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                        Spacer(Modifier.width(12.dp))
+                                        Text("Alert type", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                        Text("Fixed time", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+
+                        if (pickingDuration) {
+                            var draft by rememberSaveable { mutableIntStateOf(minutes.toInt()) }
+                            AlertDialog(onDismissRequest = { pickingDuration = false },
+                                title = { Text("Interval in minutes") },
+                                text = {
+                                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                        AndroidView(factory = { ctx ->
+                                            NumberPicker(ctx).apply {
+                                                minValue = 15
+                                                maxValue = 480
+                                                wrapSelectorWheel = false
+                                                descendantFocusability = NumberPicker.FOCUS_BLOCK_DESCENDANTS
+                                                value = draft
+                                                setOnValueChangedListener { _, _, value -> draft = value }
+                                            }
+                                        })
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        minutes = draft.toLong()
+                                        pickingDuration = false
+                                    }) { Text("Use interval") }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { pickingDuration = false }) { Text("Cancel") }
+                                })
+                        }
+
+                        val duplicate = sheet == Editor.Fixed && start != original && start in activeTimes
+                        val windowConflict = if (sheet == Editor.Window) windows.firstOverlap(start, end, windowId) != null else false
+                        val fixedVsWindowConflict = if (sheet == Editor.Fixed) {
+                            windows.any { w ->
+                                if (w.end >= w.start) start in w.start..w.end else start >= w.start || start <= w.end
+                            }
+                        } else {
+                            activeTimes.any { t ->
+                                if (end >= start) t in start..end else t >= start || t <= end
+                            }
+                        }
+                        val conflict = windowConflict || fixedVsWindowConflict
+                        if (duplicate) Hint("There is already a fixed alert at this time.")
+
+                        // Bottom Delete / Save pill buttons
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (original != null) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        if (sheet == Editor.Window) savePlan(windows.filter { it.id != windowId }, activeTimes)
+                                        else savePlan(windows, activeTimes.filter { it != original })
+                                    },
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = scheme.surfaceVariant,
+                                        contentColor = scheme.error
+                                    )
+                                ) {
+                                    Text("Delete")
+                                }
+                            } else {
+                                TextButton(onClick = { editor = null }) { Text("Cancel") }
+                            }
+
+                            Button(
+                                onClick = {
+                                    if (conflict) {
+                                        onUpdateSettings({ it }, "Times overlap")
+                                    } else if (sheet == Editor.Window) {
+                                        val updated = IntervalWindow(
+                                            id = windowId ?: java.util.UUID.randomUUID().toString(),
+                                            start = start,
+                                            end = end,
+                                            minutes = minutes,
+                                            days = selectedDays
+                                        )
+                                        savePlan(windows.filter { it.id != windowId } + updated, activeTimes)
+                                    } else {
+                                        savePlan(windows, activeTimes.filter { it != original } + start)
+                                    }
+                                },
+                                enabled = !duplicate,
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
+                            ) {
+                                Text("Save")
+                            }
                         }
                     }
                     Editor.Options -> {

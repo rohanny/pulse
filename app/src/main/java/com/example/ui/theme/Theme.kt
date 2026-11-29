@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -21,15 +22,15 @@ import com.example.model.AppThemeMode
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Silver,
+    primary = AquaGlow,
     onPrimary = OnSilver,
-    primaryContainer = SlateGray,
+    primaryContainer = Color(0xFF164958),
     onPrimaryContainer = OnSlateGray,
-    secondary = SoftSilver,
+    secondary = Color(0xFF9EDCE5),
     onSecondary = InkBlack,
     secondaryContainer = CarbonHighest,
     onSecondaryContainer = PaperWhite,
-    tertiary = Platinum,
+    tertiary = SeafoamMint,
     onTertiary = InkBlack,
     background = InkBlack,
     onBackground = PaperWhite,
@@ -72,17 +73,37 @@ private val LightColorScheme = lightColorScheme(
     error = CoralAlert
 )
 
-val HydroPulseShapes = Shapes(
+val PulseShapes = Shapes(
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(16.dp),
     large = RoundedCornerShape(22.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
 
+enum class PulseColorTheme(
+    val label: String,
+    val primaryLight: Color,
+    val primaryDark: Color,
+    val containerLight: Color,
+    val containerDark: Color
+) {
+    OCEAN("Ocean", Color(0xFF0284C7), Color(0xFF38BDF8), Color(0xFFE0F2FE), Color(0xFF0C4A6E)),
+    AQUA("Aqua", Color(0xFF0D9488), Color(0xFF2DD4BF), Color(0xFFCCFBF1), Color(0xFF134E4A)),
+    EMERALD("Emerald", Color(0xFF059669), Color(0xFF34D399), Color(0xFFD1FAE5), Color(0xFF064E3B)),
+    INDIGO("Indigo", Color(0xFF4F46E5), Color(0xFF818CF8), Color(0xFFE0E7FF), Color(0xFF312E81)),
+    VIOLET("Violet", Color(0xFF7C3AED), Color(0xFFA78BFA), Color(0xFFEDE9FE), Color(0xFF4C1D95));
+
+    companion object {
+        fun safeFromString(raw: String?): PulseColorTheme =
+            entries.firstOrNull { it.name == raw } ?: OCEAN
+    }
+}
+
 @Composable
-fun HydroPulseTheme(
+fun PulseTheme(
     textScale: Float = 0.90f,
     themeMode: String = AppThemeMode.SYSTEM.name,
+    colorTheme: PulseColorTheme = PulseColorTheme.OCEAN,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
@@ -93,7 +114,7 @@ fun HydroPulseTheme(
         AppThemeMode.SYSTEM -> systemDark
     }
 
-    val colorScheme = when {
+    val baseScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -101,14 +122,19 @@ fun HydroPulseTheme(
         darkTheme -> DarkColorScheme
         else -> LightColorScheme
     }
+    val colorScheme = baseScheme.copy(
+        primary = if (darkTheme) colorTheme.primaryDark else colorTheme.primaryLight,
+        primaryContainer = if (darkTheme) colorTheme.containerDark else colorTheme.containerLight,
+        onPrimaryContainer = if (darkTheme) Color.White else colorTheme.primaryLight
+    )
 
-    val typography = remember(textScale) { buildHydroPulseTypography(textScale) }
+    val typography = remember(textScale) { buildPulseTypography(textScale) }
 
     CompositionLocalProvider(LocalIsDarkTheme provides darkTheme) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = typography,
-            shapes = HydroPulseShapes,
+            shapes = PulseShapes,
             content = {
                 CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides colorScheme.onBackground, content = content)
             }

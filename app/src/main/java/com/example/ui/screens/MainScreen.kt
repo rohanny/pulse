@@ -20,6 +20,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -59,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -68,7 +70,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.HydrationRepository
-import com.example.data.HydroPulseDatabase
+import com.example.data.PulseDatabase
 import com.example.model.AppThemeMode
 import com.example.model.UiState
 import com.example.model.UserSettings
@@ -77,7 +79,7 @@ import com.example.notifications.ReminderNotificationHelper
 import com.example.ui.components.FloatingPillNavigationBar
 import com.example.ui.components.HydroToastHost
 import com.example.ui.components.NavDestinationItem
-import com.example.ui.theme.HydroPulseTheme
+import com.example.ui.theme.PulseTheme
 import com.example.viewmodel.AndroidReminderCoordinator
 import com.example.viewmodel.HydrationViewModel
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -106,7 +108,7 @@ fun MainScreen(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val dao = HydroPulseDatabase.getDatabase(app.applicationContext).hydrationDao()
+                val dao = PulseDatabase.getDatabase(app.applicationContext).hydrationDao()
                 HydrationViewModel(
                     repository = HydrationRepository(dao),
                     reminderCoordinator = AndroidReminderCoordinator(app.applicationContext)
@@ -145,10 +147,19 @@ fun MainScreen(
 
     var selectedTab by remember { mutableStateOf(MainTab.TODAY) }
     var showSettings by remember { mutableStateOf(false) }
+    var showManageVessels by remember { mutableStateOf(false) }
+    val themePrefs = remember(context) {
+        context.getSharedPreferences("pulse_theme_prefs", android.content.Context.MODE_PRIVATE)
+    }
+    var colorTheme by remember {
+        mutableStateOf(com.example.ui.theme.PulseColorTheme.safeFromString(themePrefs.getString("color_theme", null)))
+    }
 
-    BackHandler(enabled = showSettings || selectedTab != MainTab.TODAY) {
+    BackHandler(enabled = showSettings || showManageVessels || selectedTab != MainTab.TODAY) {
         if (showSettings) {
             showSettings = false
+        } else if (showManageVessels) {
+            showManageVessels = false
         } else {
             selectedTab = MainTab.TODAY
         }
@@ -166,9 +177,10 @@ fun MainScreen(
         }
     }
 
-    HydroPulseTheme(
+    PulseTheme(
         textScale = loadedSettings?.textScale ?: 0.90f,
-        themeMode = loadedSettings?.themeMode ?: AppThemeMode.SYSTEM.name
+        themeMode = loadedSettings?.themeMode ?: AppThemeMode.SYSTEM.name,
+        colorTheme = colorTheme
     ) {
         var showSplash by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
         val dark = com.example.ui.theme.LocalIsDarkTheme.current
@@ -272,9 +284,10 @@ fun MainScreen(
                             val logs: List<WaterLog> = lState.data
 
                             AnimatedContent(
-                                targetState = showSettings,
+                                targetState = showSettings to showManageVessels,
                                 transitionSpec = {
-                                    if (targetState) {
+                                    val entering = targetState.first || targetState.second
+                                    if (entering) {
                                         (slideInHorizontally(
                                             animationSpec = spring(
                                                 dampingRatio = 0.84f,
@@ -299,19 +312,50 @@ fun MainScreen(
                                     }
                                 },
                                 label = "settings_subscreen_transition"
-                            ) { inSettings ->
+                            ) { (inSettings, inManageVessels) ->
                                 if (inSettings) {
                                     SettingsScreen(
+                                        backdrop = rootBackdrop,
                                         settings = settings,
                                         bottomContentPadding = bottomContentPadding,
                                         onBack = { showSettings = false },
                                         onUpdateSettings = { transform, msg ->
                                             viewModel.updateSettings(transform, msg)
+                                        },
+                                        selectedColorTheme = colorTheme,
+                                        onSelectColorTheme = { next ->
+                                            colorTheme = next
+                                            themePrefs.edit().putString("color_theme", next.name).apply()
                                         }
+                                    )
+                                } else if (inManageVessels) {
+                                    ManageVesselsScreen(
+                                        backdrop = rootBackdrop,
+                                        bottomContentPadding = bottomContentPadding,
+                                        onBack = { showManageVessels = false }
                                     )
                                 } else {
                                     AnimatedContent(
                                         targetState = selectedTab,
+                                        modifier = Modifier.pointerInput(selectedTab) {
+                                            var totalDrag = 0f
+                                            val swipeThresholdPx = 64.dp.toPx()
+                                            detectHorizontalDragGestures(
+                                                onDragStart = { totalDrag = 0f },
+                                                onHorizontalDrag = { _, dragAmount ->
+                                                    totalDrag += dragAmount
+                                                },
+                                                onDragEnd = {
+                                                    val tabs = MainTab.entries
+                                                    val currentIndex = selectedTab.ordinal
+                                                    if (totalDrag < -swipeThresholdPx && currentIndex < tabs.lastIndex) {
+                                                        selectedTab = tabs[currentIndex + 1]
+                                                    } else if (totalDrag > swipeThresholdPx && currentIndex > 0) {
+                                                        selectedTab = tabs[currentIndex - 1]
+                                                    }
+                                                }
+                                            )
+                                        },
                                         transitionSpec = {
                                             val forward = targetState.ordinal > initialState.ordinal
                                             (slideInHorizontally(
@@ -342,7 +386,8 @@ fun MainScreen(
                                                     viewModel.logWater(amountMl, drinkType)
                                                 },
                                                 onDeleteLog = { logId -> viewModel.deleteLog(logId) },
-                                                onOpenRemindersTab = { selectedTab = MainTab.REMINDERS }
+                                                onOpenRemindersTab = { selectedTab = MainTab.REMINDERS },
+                                                onOpenManageVessels = { showManageVessels = true }
                                             )
 
                                             MainTab.REMINDERS -> RemindersScreen(
@@ -383,7 +428,7 @@ fun MainScreen(
             }
 
             AnimatedVisibility(
-                visible = !useRail && !showSettings,
+                visible = !useRail && !showSettings && !showManageVessels,
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(200)),
                 exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(160)),
                 modifier = Modifier.align(Alignment.BottomCenter)

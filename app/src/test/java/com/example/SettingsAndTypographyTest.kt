@@ -2,7 +2,7 @@ package com.example
 
 import com.example.model.AppThemeMode
 import com.example.model.UserSettings
-import com.example.ui.theme.buildHydroPulseTypography
+import com.example.ui.theme.buildPulseTypography
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,11 +18,11 @@ class SettingsAndTypographyTest {
 
     @Test
     fun `typography scales monotonically and clamps extreme values`() {
-        val compact = buildHydroPulseTypography(0.80f)
-        val standard = buildHydroPulseTypography(1.00f)
-        val large = buildHydroPulseTypography(1.25f)
-        val clampedLow = buildHydroPulseTypography(0.10f)
-        val clampedHigh = buildHydroPulseTypography(5.00f)
+        val compact = buildPulseTypography(0.80f)
+        val standard = buildPulseTypography(1.00f)
+        val large = buildPulseTypography(1.25f)
+        val clampedLow = buildPulseTypography(0.10f)
+        val clampedHigh = buildPulseTypography(5.00f)
 
         assertTrue(compact.bodyMedium.fontSize.value < standard.bodyMedium.fontSize.value)
         assertTrue(standard.bodyMedium.fontSize.value < large.bodyMedium.fontSize.value)

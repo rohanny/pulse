@@ -42,8 +42,15 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -90,19 +97,74 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private data class VesselPreset(
+internal data class VesselPreset(
+    val id: String,
     val amountMl: Long,
-    val iconRes: Int,
-    val label: String
+    val iconKey: String,
+    val label: String,
+    val drinkType: DrinkType = DrinkType.WATER
+) {
+    val iconRes: Int
+        get() = VESSEL_ICONS[iconKey] ?: R.drawable.ic_glass_medium
+}
+
+internal val VESSEL_ICONS = mapOf(
+    "cup" to R.drawable.ic_cup_small,
+    "glass" to R.drawable.ic_glass_medium,
+    "mug" to R.drawable.ic_mug_large,
+    "bottle" to R.drawable.ic_bottle_tall,
+    "drop" to R.drawable.ic_water_drop
 )
 
-private val QUICK_VESSELS = listOf(
-    VesselPreset(150L, R.drawable.ic_cup_small, "Cup"),
-    VesselPreset(250L, R.drawable.ic_glass_medium, "Glass"),
-    VesselPreset(350L, R.drawable.ic_mug_large, "Mug"),
-    VesselPreset(500L, R.drawable.ic_bottle_tall, "Bottle")
+private val DEFAULT_VESSELS = listOf(
+    VesselPreset("cup", 150L, "cup", "Cup", DrinkType.WATER),
+    VesselPreset("glass", 250L, "glass", "Glass", DrinkType.WATER),
+    VesselPreset("mug", 350L, "mug", "Mug", DrinkType.TEA),
+    VesselPreset("bottle", 500L, "bottle", "Bottle", DrinkType.WATER)
 )
 
+internal fun loadVessels(context: android.content.Context): List<VesselPreset> {
+    val prefs = context.getSharedPreferences("pulse_vessels_prefs", android.content.Context.MODE_PRIVATE)
+    val raw = prefs.getString("vessels_json", null) ?: return DEFAULT_VESSELS
+    return try {
+        val arr = org.json.JSONArray(raw)
+        val list = (0 until arr.length()).map { i ->
+            val obj = arr.getJSONObject(i)
+            val typeName = obj.optString("drinkType", DrinkType.WATER.name)
+            val drinkType = DrinkType.entries.firstOrNull { it.name == typeName } ?: DrinkType.WATER
+            VesselPreset(
+                id = obj.getString("id"),
+                amountMl = obj.getLong("amountMl"),
+                iconKey = obj.optString("iconKey", "glass"),
+                label = obj.getString("label"),
+                drinkType = drinkType
+            )
+        }
+        list.ifEmpty { DEFAULT_VESSELS }
+    } catch (_: Exception) {
+        DEFAULT_VESSELS
+    }
+}
+
+internal fun saveVessels(context: android.content.Context, vessels: List<VesselPreset>) {
+    val arr = org.json.JSONArray()
+    vessels.forEach { v ->
+        arr.put(
+            org.json.JSONObject()
+                .put("id", v.id)
+                .put("amountMl", v.amountMl)
+                .put("iconKey", v.iconKey)
+                .put("label", v.label)
+                .put("drinkType", v.drinkType.name)
+        )
+    }
+    context.getSharedPreferences("pulse_vessels_prefs", android.content.Context.MODE_PRIVATE)
+        .edit()
+        .putString("vessels_json", arr.toString())
+        .apply()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodayScreen(
     settings: UserSettings,
@@ -113,11 +175,18 @@ fun TodayScreen(
     onLogWater: (Long, DrinkType) -> Unit,
     onDeleteLog: (Long) -> Unit,
     onOpenRemindersTab: () -> Unit,
+    onOpenManageVessels: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val todayKey = remember { todayDateKey() }
+    var selectedLogDateMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    val selectedLogKey = remember(selectedLogDateMs) { todayDateKey(selectedLogDateMs) }
     val todayLogs = remember(logs, todayKey) {
         logs.filter { it.dateKey == todayKey }
+    }
+    val displayedLogs = remember(logs, selectedLogKey) {
+        logs.filter { it.dateKey == selectedLogKey }
     }
     val todayTotalMl = remember(todayLogs) {
         todayLogs.sumOf { it.amountMl }
@@ -131,7 +200,9 @@ fun TodayScreen(
         }
     }
 
-    var showCustomDialog by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var vessels by remember { mutableStateOf(loadVessels(context)) }
+    var showManageDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
@@ -259,7 +330,7 @@ fun TodayScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         TextButton(
-                            onClick = { showCustomDialog = true },
+                            onClick = onOpenManageVessels,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("custom_drink_button")
@@ -270,7 +341,7 @@ fun TodayScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Custom")
+                            Text("Manage")
                         }
                     }
 
@@ -280,7 +351,7 @@ fun TodayScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        QUICK_VESSELS.forEachIndexed { idx, preset ->
+                        vessels.forEachIndexed { idx, preset ->
                             StaggeredEntrance(
                                 index = 2 + idx,
                                 modifier = Modifier.weight(1f)
@@ -307,13 +378,25 @@ fun TodayScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Log",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
+                        val dateLabel = if (selectedLogKey == todayKey) {
+                            "Today"
+                        } else {
+                            SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(selectedLogDateMs))
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Log",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            FilterChip(
+                                selected = selectedLogKey != todayKey,
+                                onClick = { showDatePicker = true },
+                                label = { Text(dateLabel) }
+                            )
+                        }
                         AnimatedContent(
-                            targetState = todayLogs.size,
+                            targetState = displayedLogs.size,
                             transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
                             label = "log_entry_count"
                         ) { count ->
@@ -333,7 +416,7 @@ fun TodayScreen(
             }
         }
 
-        if (todayLogs.isEmpty()) {
+        if (displayedLogs.isEmpty()) {
             item(key = "empty_hydration_state") {
                 Surface(
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
@@ -377,7 +460,7 @@ fun TodayScreen(
             }
         } else {
             itemsIndexed(
-                items = todayLogs,
+                items = displayedLogs,
                 key = { _, item -> item.id }
             ) { index, log ->
                 Column(modifier = Modifier.animateItem()) {
@@ -385,7 +468,7 @@ fun TodayScreen(
                         log = log,
                         onDelete = { if (log.id > 0L) onDeleteLog(log.id) }
                     )
-                    if (index < todayLogs.lastIndex) {
+                    if (index < displayedLogs.lastIndex) {
                         HorizontalDivider(
                             thickness = 0.5.dp,
                             color = MaterialTheme.colorScheme.outline
@@ -396,13 +479,61 @@ fun TodayScreen(
         }
     }
 
-    if (showCustomDialog) {
-        CustomDrinkDialog(
-            defaultCupMl = settings.defaultCupMl,
-            onDismiss = { showCustomDialog = false },
-            onConfirm = { amountMl, drinkType ->
-                showCustomDialog = false
-                onLogWater(amountMl, drinkType)
+    if (showDatePicker) {
+        val installTimeMs = remember(context) {
+            try {
+                context.packageManager.getPackageInfo(context.packageName, 0).firstInstallTime
+            } catch (_: Exception) {
+                0L
+            }
+        }
+        val installDayStartMs = remember(installTimeMs) {
+            java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+                timeInMillis = installTimeMs
+                set(java.util.Calendar.HOUR_OF_DAY, 0)
+                set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        }
+        val todayEndMs = remember { System.currentTimeMillis() + 86_400_000L }
+        val datePickerState = androidx.compose.material3.rememberDatePickerState(
+            initialSelectedDateMillis = selectedLogDateMs,
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                    return utcTimeMillis in installDayStartMs..todayEndMs
+                }
+            }
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { selectedLogDateMs = it }
+                        showDatePicker = false
+                    }
+                ) {
+                    Text("OK")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    if (showManageDialog) {
+        ManageVesselsDialog(
+            vessels = vessels,
+            onDismiss = { showManageDialog = false },
+            onSaveVessels = { updated ->
+                vessels = updated
+                saveVessels(context, updated)
             }
         )
     }
@@ -602,6 +733,183 @@ private fun MinimalWaterLogRow(
                 )
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ManageVesselsDialog(
+    vessels: List<VesselPreset>,
+    onDismiss: () -> Unit,
+    onSaveVessels: (List<VesselPreset>) -> Unit
+) {
+    var editing by remember { mutableStateOf<VesselPreset?>(null) }
+    var isAdding by remember { mutableStateOf(false) }
+
+    if (isAdding || editing != null) {
+        val target = editing
+        var labelText by remember(target) { mutableStateOf(target?.label ?: "") }
+        var amountText by remember(target) { mutableStateOf(target?.amountMl?.toString() ?: "330") }
+        var selectedIconKey by remember(target) { mutableStateOf(target?.iconKey ?: "glass") }
+        var selectedType by remember(target) { mutableStateOf(target?.drinkType ?: DrinkType.WATER) }
+
+        AlertDialog(
+            onDismissRequest = {
+                editing = null
+                isAdding = false
+            },
+            title = { Text(if (isAdding) "Add vessel" else "Edit vessel") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = labelText,
+                        onValueChange = { labelText = it },
+                        label = { Text("Name (e.g. Diet Coke)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = amountText,
+                        onValueChange = { amountText = it.filter(Char::isDigit).take(4) },
+                        label = { Text("Amount (ml)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Icon", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        VESSEL_ICONS.forEach { (key, resId) ->
+                            val selected = selectedIconKey == key
+                            Surface(
+                                onClick = { selectedIconKey = key },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        painter = painterResource(id = resId),
+                                        contentDescription = key,
+                                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text("Drink type", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DrinkType.entries.forEach { type ->
+                            FilterChip(
+                                selected = selectedType == type,
+                                onClick = { selectedType = type },
+                                label = { Text(type.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                val amount = amountText.toLongOrNull() ?: 0L
+                val cleanLabel = labelText.trim()
+                Button(
+                    onClick = {
+                        val updatedItem = VesselPreset(
+                            id = target?.id ?: java.util.UUID.randomUUID().toString(),
+                            amountMl = amount,
+                            iconKey = selectedIconKey,
+                            label = cleanLabel,
+                            drinkType = selectedType
+                        )
+                        val nextList = if (isAdding) {
+                            vessels + updatedItem
+                        } else {
+                            vessels.map { if (it.id == updatedItem.id) updatedItem else it }
+                        }
+                        onSaveVessels(nextList)
+                        editing = null
+                        isAdding = false
+                    },
+                    enabled = cleanLabel.isNotEmpty() && amount in 10L..3000L
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    editing = null
+                    isAdding = false
+                }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    } else {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Manage vessels") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    vessels.forEach { vessel ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = vessel.iconRes),
+                                    contentDescription = vessel.label,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = vessel.label,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${vessel.amountMl} ml · ${vessel.drinkType.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                TextButton(onClick = { editing = vessel }) {
+                                    Text("Edit")
+                                }
+                                if (vessels.size > 1) {
+                                    TextButton(onClick = {
+                                        onSaveVessels(vessels.filter { it.id != vessel.id })
+                                    }) {
+                                        Text("Remove", color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { isAdding = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Add vessel")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onDismiss) {
+                    Text("Done")
+                }
+            }
+        )
     }
 }
 

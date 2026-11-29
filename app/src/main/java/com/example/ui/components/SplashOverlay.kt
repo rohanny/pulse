@@ -292,7 +292,7 @@ fun SplashOverlay(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "HYDROPULSE",
+                        text = "PULSE",
                         style = MaterialTheme.typography.displayMedium.copy(letterSpacing = 3.sp),
                         color = Color.White,
                         fontWeight = FontWeight.Bold

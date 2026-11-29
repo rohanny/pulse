@@ -15,7 +15,7 @@ import com.example.MainActivity
 import com.example.R
 
 object ReminderNotificationHelper {
-    const val CHANNEL_ID = "hydropulse_reminders_channel"
+    const val CHANNEL_ID = "pulse_reminders_channel"
     const val NOTIFICATION_ID = 1042
 
     fun ensureChannel(context: Context) {
@@ -59,7 +59,7 @@ object ReminderNotificationHelper {
 
         val remainingMl = (dailyGoalMl - todayTotalMl).coerceAtLeast(0L)
         val title = if (isTest) {
-            "HydroPulse Reminder Preview"
+            "Pulse Reminder Preview"
         } else if (remainingMl > 0L) {
             "Time for a glass of water"
         } else {
