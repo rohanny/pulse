@@ -9,7 +9,7 @@
       "client_info": {
         "mobilesdk_app_id": "1:1027869859197:android:0e8c1893f5a459ba20c014",
         "android_client_info": {
-          "package_name": "com.aistudio.hydropulse.wtrvqk"
+          "package_name": "com.nuphis.pulse"
         }
       },
       "oauth_client": [
@@ -17,7 +17,7 @@
           "client_id": "1027869859197-b70bddqku1anqmu3l6sknqnq6t2fr1au.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
-            "package_name": "com.aistudio.hydropulse.wtrvqk",
+            "package_name": "com.nuphis.pulse",
             "certificate_hash": "7e3047631c751818d72d166caa593c7b84a5a22b"
           }
         },
