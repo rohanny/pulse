@@ -1,23 +1,16 @@
 package com.example.ui.components
 
 import android.content.Context
-import android.graphics.RuntimeShader
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.os.Build
-import androidx.compose.ui.graphics.ShaderBrush
+import android.view.Surface
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -35,35 +28,45 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.model.DailyHydrationSummary
+import com.example.ui.components.fluid.FluidSimulation
+import com.example.ui.components.fluid.FluidSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.PI
-import kotlin.math.sin
+import kotlin.math.sqrt
 
+/**
+ * Circular hydration gauge whose water is a real particle simulation: every particle falls on
+ * its own under the phone's gravity and motion, so tilting pours the water around the glass and
+ * shaking makes it slosh, splash and break into droplets. Logging a drink pours new water in.
+ */
 @Composable
 fun WaterWaveGauge(
     currentMl: Long,
@@ -87,7 +90,6 @@ fun WaterWaveGauge(
     val pulseRadiusFactor = remember { Animatable(0f) }
     val pulseAlpha = remember { Animatable(0f) }
     val gaugeBounce = remember { Animatable(1f) }
-    val splashProgress = remember { Animatable(1f) }
 
     LaunchedEffect(currentMl) {
         if (currentMl > lastObservedMl) {
@@ -106,10 +108,6 @@ fun WaterWaveGauge(
                 }
                 pulseAlpha.animateTo(0f, animationSpec = tween(680))
             }
-            launch {
-                splashProgress.snapTo(0f)
-                splashProgress.animateTo(1f, animationSpec = tween(durationMillis = 750))
-            }
         }
         lastObservedMl = currentMl
     }
@@ -122,202 +120,53 @@ fun WaterWaveGauge(
         label = "gauge_ring_color"
     )
 
-    val context = LocalContext.current
-    var rawGravityX by remember { mutableFloatStateOf(0f) }
-    var rawGravityY by remember { mutableFloatStateOf(1f) }
-    val shakeSlosh = remember { Animatable(0f) }
-    val shakeBoost = remember { Animatable(0f) }
-    val splashSeeds = remember {
-        List(20) { idx ->
-            val angle = (idx / 20f) * 2f * Math.PI.toFloat()
-            Triple(
-                (idx % 5 - 2) * 0.16f + kotlin.math.cos(angle) * 0.12f,
-                0.35f + (idx % 4) * 0.18f,
-                2.2f + (idx % 3) * 1.4f
-            )
-        }
-    }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // --- Particle water -------------------------------------------------------------------
+    // The glass starts already filled to today's level; later changes pour in / drain out.
+    val simulation = remember { FluidSimulation().apply { fillInstantly(rawProgress) } }
+    val fluidSurface = remember { FluidSurface() }
+    LaunchedEffect(rawProgress) { simulation.setFillLevel(rawProgress) }
 
-    DisposableEffect(context) {
-        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-        val gravitySensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
-            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        val accelSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
-            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    DeviceGravityEffect(simulation)
 
-        var lastX = 0f
-        var lastY = 0f
-        var initialized = false
-
-        val listener = object : SensorEventListener {
-            override fun onSensorChanged(event: SensorEvent) {
-                when (event.sensor.type) {
-                    Sensor.TYPE_GRAVITY -> {
-                        rawGravityX = (-event.values[0] / 9.81f).coerceIn(-1f, 1f)
-                        rawGravityY = (event.values[1] / 9.81f).coerceIn(-1f, 1f)
+    // Bumped every frame the water moved; reading it in the Canvas redraws only the draw phase.
+    var waterFrame by remember { mutableIntStateOf(0) }
+    LaunchedEffect(simulation) {
+        var lastNanos = 0L
+        var frames = 0
+        fluidSurface.update(simulation)
+        waterFrame++
+        while (true) {
+            if (simulation.sleeping) {
+                // Still water: stop requesting frames; just check now and then for a nudge.
+                delay(SLEEP_POLL_MILLIS)
+                if (!simulation.step(0f)) continue
+                lastNanos = 0L
+            }
+            withFrameNanos { now ->
+                val dt = if (lastNanos == 0L) 0f else (now - lastNanos) / 1_000_000_000f
+                lastNanos = now
+                if (simulation.step(dt)) {
+                    fluidSurface.update(simulation)
+                    if (++frames % VOLUME_CHECK_FRAMES == 0) {
+                        simulation.calibrateVolume(fluidSurface.coveredFraction())
                     }
-                    Sensor.TYPE_LINEAR_ACCELERATION -> {
-                        val ax = event.values[0]
-                        val ay = event.values[1]
-                        val mag = kotlin.math.abs(ax) + kotlin.math.abs(ay)
-                        if (mag > 3.5f) {
-                            val impulse = (-ax / 12f).coerceIn(-1f, 1f)
-                            val boost = ((mag - 3.5f) / 14f).coerceIn(0f, 1.5f)
-                            scope.launch {
-                                shakeSlosh.snapTo(impulse)
-                                shakeSlosh.animateTo(
-                                    0f,
-                                    animationSpec = spring(dampingRatio = 0.32f, stiffness = 110f)
-                                )
-                            }
-                            scope.launch {
-                                shakeBoost.snapTo(boost.coerceAtLeast(shakeBoost.value))
-                                shakeBoost.animateTo(
-                                    0f,
-                                    animationSpec = tween(durationMillis = 900)
-                                )
-                            }
-                            if (splashProgress.value > 0.45f) {
-                                scope.launch {
-                                    splashProgress.snapTo(0f)
-                                    splashProgress.animateTo(1f, animationSpec = tween(durationMillis = 750))
-                                }
-                            }
-                        }
-                    }
-                    Sensor.TYPE_ACCELEROMETER -> {
-                        rawGravityX = (-event.values[0] / 9.81f).coerceIn(-1f, 1f)
-                        rawGravityY = (event.values[1] / 9.81f).coerceIn(-1f, 1f)
-                        if (initialized) {
-                            val dx = event.values[0] - lastX
-                            val dy = event.values[1] - lastY
-                            val mag = kotlin.math.abs(dx) + kotlin.math.abs(dy)
-                            if (mag > 4.5f) {
-                                val impulse = (dx / 12f).coerceIn(-1f, 1f)
-                                val boost = ((mag - 4.5f) / 14f).coerceIn(0f, 1.5f)
-                                scope.launch {
-                                    shakeSlosh.snapTo(impulse)
-                                    shakeSlosh.animateTo(
-                                        0f,
-                                        animationSpec = spring(dampingRatio = 0.32f, stiffness = 110f)
-                                    )
-                                }
-                                scope.launch {
-                                    shakeBoost.snapTo(boost.coerceAtLeast(shakeBoost.value))
-                                    shakeBoost.animateTo(
-                                        0f,
-                                        animationSpec = tween(durationMillis = 900)
-                                    )
-                                }
-                            }
-                        }
-                        lastX = event.values[0]
-                        lastY = event.values[1]
-                        initialized = true
-                    }
+                    waterFrame++
                 }
             }
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
-        }
-        if (gravitySensor != null) {
-            sensorManager?.registerListener(listener, gravitySensor, SensorManager.SENSOR_DELAY_GAME)
-        }
-        if (accelSensor != null && accelSensor != gravitySensor) {
-            sensorManager?.registerListener(listener, accelSensor, SensorManager.SENSOR_DELAY_GAME)
-        }
-        onDispose {
-            sensorManager?.unregisterListener(listener)
         }
     }
-    val smoothedGravityX by animateFloatAsState(
-        targetValue = (rawGravityX + shakeSlosh.value * 0.65f).coerceIn(-1.2f, 1.2f),
-        animationSpec = spring(dampingRatio = 0.45f, stiffness = 110f),
-        label = "water_gyro_x"
-    )
-    val smoothedGravityY by animateFloatAsState(
-        targetValue = rawGravityY,
-        animationSpec = spring(dampingRatio = 0.45f, stiffness = 110f),
-        label = "water_gyro_y"
-    )
-    val smoothedTilt = -smoothedGravityX
-
-    val waterShader = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        remember {
-            RuntimeShader(
-                """
-                uniform float2 uResolution;
-                uniform float uTime;
-                uniform float uProgress;
-                uniform float2 uGravity;
-                uniform float uShake;
-                uniform float4 uWaterColor;
-                uniform float4 uDeepColor;
-
-                half4 main(float2 fragCoord) {
-                    float2 uv = fragCoord / uResolution;
-                    float2 p = uv - 0.5;
-                    float gLen = max(length(uGravity), 0.001);
-                    float2 g = uGravity / gLen;
-                    float2 t = float2(-g.y, g.x);
-
-                    float alongG = dot(p, g);
-                    float alongT = dot(p, t);
-
-                    float amp = 0.018 + uShake * 0.032;
-                    float wave1 = sin(alongT * 6.28318 * 1.4 + uTime) * amp;
-                    float wave2 = sin(alongT * 6.28318 * 2.3 - uTime * 2.0) * (amp * 0.55);
-                    float surface = (0.5 - uProgress) + wave1 + wave2;
-
-                    float dist = alongG - surface;
-                    if (dist < 0.0) {
-                        return half4(0.0);
-                    }
-                    float depth = clamp(dist / max(uProgress, 0.01), 0.0, 1.0);
-                    half4 body = mix(half4(uWaterColor), half4(uDeepColor), depth * 0.75);
-                    float meniscus = smoothstep(0.022, 0.0, dist);
-                    body.rgb += half3(0.28, 0.34, 0.40) * meniscus;
-                    return body;
-                }
-                """.trimIndent()
-            )
-        }
-    } else {
-        null
-    }
-
-    val infiniteTransition = rememberInfiniteTransition(label = "wave_motion")
-    val wavePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wave_phase"
-    )
-    val backWavePhase by infiniteTransition.animateFloat(
-        initialValue = PI.toFloat(),
-        targetValue = (3f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "back_wave_phase"
-    )
-    val bubbleDrift by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "bubble_drift"
-    )
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val waterFill = if (com.example.ui.theme.LocalIsDarkTheme.current) com.example.ui.theme.DarkWaterBlue else primaryColor
+    val deepWater = Color(
+        red = waterFill.red * 0.62f,
+        green = waterFill.green * 0.72f,
+        blue = (waterFill.blue * 0.95f + 0.05f).coerceAtMost(1f)
+    )
     val surfaceColor = MaterialTheme.colorScheme.surface
+    val fluidPath = remember { Path() }
+    val highlightPath = remember { Path() }
+    val pathSink = remember { ContourPathSink(fluidPath, highlightPath) }
 
     BoxWithConstraints(
         modifier = modifier,
@@ -334,6 +183,7 @@ fun WaterWaveGauge(
             contentAlignment = Alignment.Center
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
+                @Suppress("UNUSED_VARIABLE") val frame = waterFrame // subscribe to simulation frames
                 val radius = size.minDimension / 2f - 8.dp.toPx()
                 val center = Offset(size.width / 2f, size.height / 2f)
 
@@ -365,119 +215,55 @@ fun WaterWaveGauge(
                 }
 
                 clipPath(circleClip) {
-                    val fillHeight = radius * 2f * animatedProgress
-                    val baseWaterTop = (center.y + radius) - fillHeight
+                    if (simulation.count > 0) {
+                        pathSink.begin(center.x, center.y, radius)
+                        fluidSurface.trace(pathSink)
 
-                    if (animatedProgress > 0.005f) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && waterShader != null) {
-                            waterShader.setFloatUniform("uResolution", size.width, size.height)
-                            waterShader.setFloatUniform("uTime", wavePhase)
-                            waterShader.setFloatUniform("uProgress", animatedProgress)
-                            waterShader.setFloatUniform("uGravity", smoothedGravityX, smoothedGravityY)
-                            waterShader.setFloatUniform("uShake", shakeBoost.value)
-                            waterShader.setFloatUniform(
-                                "uWaterColor",
-                                primaryColor.red,
-                                primaryColor.green,
-                                primaryColor.blue,
-                                0.78f
-                            )
-                            waterShader.setFloatUniform(
-                                "uDeepColor",
-                                primaryColor.red * 0.72f,
-                                primaryColor.green * 0.78f,
-                                (primaryColor.blue * 1.05f).coerceAtMost(1f),
-                                0.94f
-                            )
-                            drawRect(brush = ShaderBrush(waterShader))
-                        } else {
-                            val extraAmp = shakeBoost.value * 8.dp.toPx()
-                        val backAmp = (if (animatedProgress >= 0.99f) 1.8.dp.toPx() else 4.5.dp.toPx()) + extraAmp * 0.8f
-                        val backWavePath = Path().apply {
-                            moveTo(center.x - radius, center.y + radius)
-                            var x = center.x - radius
-                            while (x <= center.x + radius + 4f) {
-                                val norm = (x - (center.x - radius)) / (radius * 2f)
-                                val tiltOffset = (norm - 0.5f) * 2f * (smoothedTilt * radius * 0.45f)
-                                val y = baseWaterTop - 2.dp.toPx() + tiltOffset * 0.85f + sin(norm * 2f * PI + backWavePhase).toFloat() * backAmp
-                                lineTo(x, y)
-                                x += 4f
-                            }
-                            lineTo(center.x + radius, center.y + radius)
-                            close()
+                        // Shade from the free surface down to the far wall, along gravity.
+                        val gLen = sqrt(
+                            simulation.gravityX * simulation.gravityX +
+                                simulation.gravityY * simulation.gravityY
+                        ).coerceAtLeast(1e-4f)
+                        val gx = simulation.gravityX / gLen
+                        val gy = simulation.gravityY / gLen
+                        var shallowest = 1f
+                        for (i in 0 until simulation.count) {
+                            val depth = simulation.x[i] * gx + simulation.y[i] * gy
+                            if (depth < shallowest) shallowest = depth
                         }
+                        shallowest = shallowest.coerceAtMost(0.8f)
                         drawPath(
-                            path = backWavePath,
-                            color = primaryColor.copy(alpha = 0.34f)
+                            path = fluidPath,
+                            brush = Brush.linearGradient(
+                                colors = listOf(waterFill.copy(alpha = 0.82f), deepWater.copy(alpha = 0.95f)),
+                                start = Offset(center.x + gx * shallowest * radius, center.y + gy * shallowest * radius),
+                                end = Offset(center.x + gx * radius, center.y + gy * radius)
+                            )
                         )
 
-                        val waveAmp = (if (animatedProgress >= 0.99f) 2.dp.toPx() else 5.dp.toPx()) + extraAmp
-                        val wavePath = Path().apply {
-                            moveTo(center.x - radius, center.y + radius)
-                            var x = center.x - radius
-                            while (x <= center.x + radius + 4f) {
-                                val norm = (x - (center.x - radius)) / (radius * 2f)
-                                val tiltOffset = (norm - 0.5f) * 2f * (smoothedTilt * radius * 0.45f)
-                                val y = baseWaterTop + tiltOffset + sin(norm * 2f * PI + wavePhase).toFloat() * waveAmp
-                                lineTo(x, y)
-                                x += 4f
-                            }
-                            lineTo(center.x + radius, center.y + radius)
-                            close()
-                        }
+                        // Light catching the free surface (and every droplet's edge).
                         drawPath(
-                            path = wavePath,
-                            color = waterFill.copy(alpha = 0.86f)
+                            path = highlightPath,
+                            color = Color.White.copy(alpha = 0.42f),
+                            style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
                         )
-                        }
 
-                        // Gravity-aligned splash droplets bursting from the water surface on shake or log
-                        val sp = splashProgress.value
-                        if (sp < 0.98f) {
-                            val gLen = kotlin.math.sqrt(smoothedGravityX * smoothedGravityX + smoothedGravityY * smoothedGravityY).coerceAtLeast(0.001f)
-                            val gx = smoothedGravityX / gLen
-                            val gy = smoothedGravityY / gLen
-                            val tx = -gy
-                            val ty = gx
-                            val spAlpha = (1f - sp).coerceIn(0f, 1f) * 0.9f
-                            val surfaceDist = (0.5f - animatedProgress) * radius * 2f
-                            val originX = center.x + gx * surfaceDist
-                            val originY = center.y + gy * surfaceDist
-                            splashSeeds.forEach { (vx, vy, dropRadius) ->
-                                val alongT = vx * radius * sp * 2.4f
-                                val alongG = -(vy * radius * 1.15f * sp) + (sp * sp * radius * 1.25f)
-                                val px = originX + tx * alongT + gx * alongG
-                                val py = originY + ty * alongT + gy * alongG
-                                val r = dropRadius * (1f - sp * 0.35f)
+                        // Foam: fast-moving particles froth up white.
+                        val foamRadius = 1.3.dp.toPx()
+                        for (i in 0 until simulation.count) {
+                            val vx = simulation.vx[i]
+                            val vy = simulation.vy[i]
+                            val speedSq = vx * vx + vy * vy
+                            if (speedSq > FOAM_SPEED * FOAM_SPEED) {
+                                val alpha = ((sqrt(speedSq) - FOAM_SPEED) / FOAM_SPEED).coerceIn(0f, 0.45f)
                                 drawCircle(
-                                    color = primaryColor.copy(alpha = spAlpha * 0.35f),
-                                    radius = r * 1.9f,
-                                    center = Offset(px, py)
-                                )
-                                drawCircle(
-                                    color = primaryColor.copy(alpha = spAlpha),
-                                    radius = r,
-                                    center = Offset(px, py)
-                                )
-                            }
-                        }
-
-                        // Subtle rising micro-bubbles inside filled water
-                        if (animatedProgress > 0.14f) {
-                            val bottomY = center.y + radius
-                            val travel = (fillHeight - 10.dp.toPx()).coerceAtLeast(12f)
-                            val bubbleSeeds = listOf(-0.42f to 0.0f, 0.18f to 0.35f, 0.48f to 0.72f)
-                            bubbleSeeds.forEachIndexed { idx, (xRatio, phaseOffset) ->
-                                val t = (bubbleDrift + phaseOffset) % 1f
-                                val bx = center.x + xRatio * radius + sin(t * 2f * PI + idx).toFloat() * 4.dp.toPx()
-                                val by = bottomY - (t * travel)
-                                if (by > baseWaterTop + 6.dp.toPx()) {
-                                    drawCircle(
-                                        color = Color.White.copy(alpha = (1f - t) * 0.28f),
-                                        radius = (2.2f + (idx % 2) * 1.1f).dp.toPx(),
-                                        center = Offset(bx, by)
+                                    color = Color.White.copy(alpha = alpha),
+                                    radius = foamRadius,
+                                    center = Offset(
+                                        center.x + simulation.x[i] * radius,
+                                        center.y + simulation.y[i] * radius
                                     )
-                                }
+                                )
                             }
                         }
                     }
@@ -522,6 +308,127 @@ fun WaterWaveGauge(
                 )
             }
         }
+    }
+}
+
+/** Frames between volume checks (see [FluidSimulation.calibrateVolume]). */
+private const val VOLUME_CHECK_FRAMES = 15
+
+/** How often a sleeping (perfectly still) glass checks whether it has been disturbed. */
+private const val SLEEP_POLL_MILLIS = 100L
+
+/** Particle speed (container radii/s) above which water starts to froth. */
+private const val FOAM_SPEED = 4.5f
+
+private const val STANDARD_GRAVITY = 9.81f
+
+/** How much the phone's own movement is exaggerated, so a shake reads on a small glass. */
+private const val MOTION_GAIN = 1.6f
+
+/** Low-pass factor separating steady gravity from quick hand motion (per sensor event). */
+private const val GRAVITY_LOW_PASS = 0.08f
+
+/**
+ * Minimum in-plane gravity (in g). With the phone lying flat, real gravity points into the
+ * screen and the water would float around aimlessly; this keeps it resting at the bottom.
+ */
+private const val MIN_PLANAR_GRAVITY = 0.35f
+private const val MAX_EFFECTIVE_GRAVITY = 4f
+
+/**
+ * Feeds the accelerometer into [simulation] while the screen is resumed. The accelerometer
+ * measures gravity *plus* the phone's own acceleration, which is exactly the force a liquid in
+ * the phone feels: tilting changes "down", jerking the phone throws the water the other way.
+ */
+@Composable
+private fun DeviceGravityEffect(simulation: FluidSimulation) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    LifecycleResumeEffect(simulation, context, view) {
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        var gravityX = 0f
+        var gravityY = STANDARD_GRAVITY
+        var initialized = false
+
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                // Remap device axes to the current screen orientation (x right, y up).
+                val ax = event.values[0]
+                val ay = event.values[1]
+                val rotation = view.display?.rotation ?: Surface.ROTATION_0
+                val (sx, sy) = when (rotation) {
+                    Surface.ROTATION_90 -> -ay to ax
+                    Surface.ROTATION_180 -> -ax to -ay
+                    Surface.ROTATION_270 -> ay to -ax
+                    else -> ax to ay
+                }
+                // The liquid feels the opposite of what the accelerometer reports; flip to +y down.
+                val fx = -sx
+                val fy = sy
+                if (!initialized) {
+                    gravityX = fx
+                    gravityY = fy
+                    initialized = true
+                }
+                gravityX += (fx - gravityX) * GRAVITY_LOW_PASS
+                gravityY += (fy - gravityY) * GRAVITY_LOW_PASS
+                var ex = (gravityX + (fx - gravityX) * MOTION_GAIN) / STANDARD_GRAVITY
+                var ey = (gravityY + (fy - gravityY) * MOTION_GAIN) / STANDARD_GRAVITY
+
+                val planar = sqrt(ex * ex + ey * ey)
+                if (planar < MIN_PLANAR_GRAVITY) ey += MIN_PLANAR_GRAVITY - planar
+                val magnitude = sqrt(ex * ex + ey * ey)
+                if (magnitude > MAX_EFFECTIVE_GRAVITY) {
+                    ex *= MAX_EFFECTIVE_GRAVITY / magnitude
+                    ey *= MAX_EFFECTIVE_GRAVITY / magnitude
+                }
+                simulation.gravityX = ex
+                simulation.gravityY = ey
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        if (accelerometer != null) {
+            sensorManager.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_GAME)
+        }
+        onPauseOrDispose {
+            sensorManager?.unregisterListener(listener)
+        }
+    }
+}
+
+/** Builds Compose paths from the marching-squares output, mapping container space to pixels. */
+private class ContourPathSink(
+    private val fill: Path,
+    private val highlight: Path
+) : FluidSurface.ContourSink {
+    private var cx = 0f
+    private var cy = 0f
+    private var r = 1f
+
+    fun begin(centerX: Float, centerY: Float, radius: Float) {
+        cx = centerX
+        cy = centerY
+        r = radius
+        fill.reset()
+        highlight.reset()
+    }
+
+    override fun rect(left: Float, top: Float, right: Float, bottom: Float) {
+        fill.addRect(Rect(cx + left * r, cy + top * r, cx + right * r, cy + bottom * r))
+    }
+
+    override fun polygon(xs: FloatArray, ys: FloatArray, size: Int) {
+        if (size < 3) return
+        fill.moveTo(cx + xs[0] * r, cy + ys[0] * r)
+        for (k in 1 until size) fill.lineTo(cx + xs[k] * r, cy + ys[k] * r)
+        fill.close()
+    }
+
+    override fun surfaceSegment(x0: Float, y0: Float, x1: Float, y1: Float) {
+        highlight.moveTo(cx + x0 * r, cy + y0 * r)
+        highlight.lineTo(cx + x1 * r, cy + y1 * r)
     }
 }
 
