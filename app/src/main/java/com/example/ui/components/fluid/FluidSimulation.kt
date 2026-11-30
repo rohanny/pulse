@@ -66,7 +66,7 @@ class FluidSimulation(
 
     /** Number of particles the simulation is pouring in (or draining) towards. */
     val targetCount: Int
-        get() = (pourTarget + volumeCorrection).coerceIn(0, capacity)
+        get() = (pourTarget + volumeCorrection).coerceIn(if (pourTarget > 0) 1 else 0, capacity)
 
     /** Requested resting level as a fraction of the diameter. */
     var fillLevel: Float = 0f
@@ -185,9 +185,19 @@ class FluidSimulation(
             val dgx = gravityX - sleepGravityX
             val dgy = gravityY - sleepGravityY
             val disturbed = dgx * dgx + dgy * dgy > WAKE_GRAVITY_DELTA * WAKE_GRAVITY_DELTA ||
-                count != targetCount || silentPending != 0
+                count != targetCount || silentPending != 0 ||
+                pendingShakeX * pendingShakeX + pendingShakeY * pendingShakeY > WAKE_GRAVITY_DELTA * WAKE_GRAVITY_DELTA
             if (!disturbed) return false
             sleeping = false
+            // Preserve a short flick that ended before the sleeping gauge next requested a frame.
+            if (dgx * dgx + dgy * dgy <= WAKE_GRAVITY_DELTA * WAKE_GRAVITY_DELTA) {
+                for (i in 0 until count) {
+                    vx[i] += pendingShakeX * GRAVITY_UNITS * 0.025f
+                    vy[i] += pendingShakeY * GRAVITY_UNITS * 0.025f
+                }
+            }
+            pendingShakeX = 0f
+            pendingShakeY = 0f
             restSeconds = 0f
             accumulator = 0f
         }
@@ -213,6 +223,21 @@ class FluidSimulation(
     var sleeping: Boolean = false
         private set
     private var restSeconds = 0f
+    private var pendingShakeX = 0f
+    private var pendingShakeY = 0f
+
+    fun updateGravity(x: Float, y: Float) {
+        gravityX = x
+        gravityY = y
+        if (!sleeping) return
+        val dx = x - sleepGravityX
+        val dy = y - sleepGravityY
+        if (dx * dx + dy * dy > pendingShakeX * pendingShakeX + pendingShakeY * pendingShakeY) {
+            pendingShakeX = dx
+            pendingShakeY = dy
+        }
+    }
+
     private var sleepGravityX = 0f
     private var sleepGravityY = 0f
 
@@ -231,7 +256,7 @@ class FluidSimulation(
         val chord = 2f * sqrt((1f - d * d).coerceAtLeast(0f))
         val segmentArea = halfAngle - d * chord * 0.5f
         val skin = (1f - boundaryRadius) * 2f * halfAngle + spacing * SURFACE_OFFSET * chord
-        return ((segmentArea - skin) / particleArea).roundToInt().coerceAtLeast(0)
+        return ((segmentArea - skin) / particleArea).roundToInt().coerceAtLeast(1)
     }
 
     private fun substep() {
@@ -316,7 +341,7 @@ class FluidSimulation(
         val (gx, gy) = gravityDirection()
         val tx = -gy
         val ty = gx
-        val lateral = (random.nextFloat() - 0.5f) * POUR_WIDTH
+        val lateral = ((count % 7) - 3) * 0.055f
         val inset = boundaryRadius - spacing
         val sx = -gx * inset + tx * lateral
         val sy = -gy * inset + ty * lateral
@@ -329,8 +354,8 @@ class FluidSimulation(
         val i = count
         x[i] = sx
         y[i] = sy
-        vx[i] = gx * POUR_SPEED + tx * (random.nextFloat() - 0.5f) * 0.2f
-        vy[i] = gy * POUR_SPEED + ty * (random.nextFloat() - 0.5f) * 0.2f
+        vx[i] = gx * 2.2f
+        vy[i] = gy * 2.2f
         count++
         return true
     }
@@ -659,8 +684,6 @@ class FluidSimulation(
         private const val FLOW_RATE = 0.35f
         private const val MAX_FLOW_BUDGET = 3f
         private const val RECENT_SPAWN_CHECK = 8
-        private const val POUR_WIDTH = 0.2f
-        private const val POUR_SPEED = 3f
 
         /** Fraction of the unit disk below a horizontal chord at [level] of the diameter. */
         fun segmentAreaFraction(level: Float): Float {

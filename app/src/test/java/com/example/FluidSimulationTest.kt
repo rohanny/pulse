@@ -172,4 +172,27 @@ class FluidSimulationTest {
         // Half a glass by height is half the disk by area.
         assertEquals(0.5f, FluidSimulation.segmentAreaFraction(0.5f), 1e-4f)
     }
+
+    @Test
+    fun `small drinks wake the empty gauge and remain visible`() {
+        val sim = FluidSimulation()
+        sim.run(2f)
+        assertTrue(sim.sleeping)
+        sim.setFillLevel(0.02f)
+        sim.run(1f)
+        assertTrue(sim.count > 0)
+    }
+
+    @Test
+    fun `a shake wakes the gauge even when gravity returns before the next step`() {
+        val sim = FluidSimulation()
+        sim.fillInstantly(0.5f)
+        sim.run(6f)
+        assertTrue(sim.sleeping)
+        sim.updateGravity(0.6f, 1f)
+        sim.updateGravity(0f, 1f)
+        assertTrue(sim.step(frame))
+        assertTrue(sim.meanSpeed() > 0f)
+    }
+
 }

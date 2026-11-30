@@ -14,6 +14,8 @@ import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -74,11 +76,6 @@ fun WaterWaveGauge(
     modifier: Modifier = Modifier
 ) {
     val rawProgress = if (goalMl > 0L) (currentMl.toFloat() / goalMl.toFloat()).coerceIn(0f, 1f) else 0f
-    val animatedProgress by animateFloatAsState(
-        targetValue = rawProgress,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 110f),
-        label = "hydration_progress"
-    )
     val animatedDisplayMl by animateIntAsState(
         targetValue = currentMl.toInt().coerceAtLeast(0),
         animationSpec = tween(durationMillis = 540),
@@ -278,33 +275,23 @@ fun WaterWaveGauge(
                 )
             }
 
-            val highFill = animatedProgress > 0.56f
-            val mainTextColor by animateColorAsState(
-                targetValue = if (highFill) Color.White else MaterialTheme.colorScheme.onSurface,
-                animationSpec = tween(260),
-                label = "gauge_main_text"
-            )
-            val subTextColor by animateColorAsState(
-                targetValue = if (highFill) Color.White.copy(alpha = 0.84f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                animationSpec = tween(260),
-                label = "gauge_sub_text"
-            )
-
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(16.dp)
+                modifier = Modifier
+                    .background(surfaceColor.copy(alpha = 0.94f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
             ) {
                 Text(
                     text = "$animatedDisplayMl",
                     style = MaterialTheme.typography.displayLarge,
                     fontWeight = FontWeight.Bold,
-                    color = mainTextColor
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = "/ $goalMl ml",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = subTextColor
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -332,6 +319,7 @@ private const val GRAVITY_LOW_PASS = 0.08f
  * Minimum in-plane gravity (in g). With the phone lying flat, real gravity points into the
  * screen and the water would float around aimlessly; this keeps it resting at the bottom.
  */
+private const val MIN_FLAT_FORCE = 0.08f
 private const val MIN_PLANAR_GRAVITY = 0.35f
 private const val MAX_EFFECTIVE_GRAVITY = 4f
 
@@ -377,14 +365,21 @@ private fun DeviceGravityEffect(simulation: FluidSimulation) {
                 var ey = (gravityY + (fy - gravityY) * MOTION_GAIN) / STANDARD_GRAVITY
 
                 val planar = sqrt(ex * ex + ey * ey)
-                if (planar < MIN_PLANAR_GRAVITY) ey += MIN_PLANAR_GRAVITY - planar
+                if (planar < MIN_PLANAR_GRAVITY) {
+                    // Only bias a nearly flat device. Taper this bias out as tilt takes over.
+                    val flatWeight = 1f - planar / MIN_PLANAR_GRAVITY
+                    ey += MIN_PLANAR_GRAVITY * flatWeight
+                    val effectivePlanar = sqrt(ex * ex + ey * ey)
+                    if (effectivePlanar < MIN_FLAT_FORCE) {
+                        ey = MIN_FLAT_FORCE
+                    }
+                }
                 val magnitude = sqrt(ex * ex + ey * ey)
                 if (magnitude > MAX_EFFECTIVE_GRAVITY) {
                     ex *= MAX_EFFECTIVE_GRAVITY / magnitude
                     ey *= MAX_EFFECTIVE_GRAVITY / magnitude
                 }
-                simulation.gravityX = ex
-                simulation.gravityY = ey
+                simulation.updateGravity(ex, ey)
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
