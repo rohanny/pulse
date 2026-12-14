@@ -1,9 +1,10 @@
 package com.example.ui.screens
 
+import com.example.ui.components.liquidGlass
+import com.kyant.backdrop.Backdrop
+
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,6 +23,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -35,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.components.TimelineHeader
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
-import com.example.R
 import com.example.model.DailyHydrationSummary
 import com.example.model.UserSettings
 import com.example.model.WaterLog
@@ -49,6 +50,7 @@ import kotlin.math.roundToInt
 
 @Composable
 fun HistoryScreen(
+    wallpaper: Backdrop,
     settings: UserSettings,
     logs: List<WaterLog>,
     bottomContentPadding: Dp,
@@ -92,9 +94,7 @@ fun HistoryScreen(
             StaggeredEntrance(index = 0) {
                 TimelineHeader(
                     title = "History",
-                    caption = "OVERVIEW",
-                    image = R.drawable.img_hydration_hero,
-                    imageDescription = "Serene coastal meadow overlooking morning mist and rolling hills",
+                    caption = "Your week",
                     settingsIcon = Icons.Outlined.Settings,
                     settingsDescription = "Open settings",
                     onSettings = onOpenSettings,
@@ -146,10 +146,9 @@ fun HistoryScreen(
         item {
             StaggeredEntrance(index = 2) {
                 Surface(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    color = androidx.compose.ui.graphics.Color.Transparent,
+                    shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier.fillMaxWidth().liquidGlass(wallpaper)
                 ) {
                     Column(modifier = Modifier.padding(20.dp)) {
                         Row(
@@ -171,7 +170,23 @@ fun HistoryScreen(
 
                         Spacer(modifier = Modifier.height(20.dp))
 
-                        WeeklyHydrationBarChart(summaries = summaries)
+                        var selected by remember(summaries.last().dateKey) { mutableIntStateOf(summaries.lastIndex) }
+                        WeeklyHydrationBarChart(summaries, selected, { selected = it })
+                        Spacer(Modifier.height(16.dp))
+                        val day = summaries[selected]
+                        val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(day.dateKey)
+                        val label = if (selected == summaries.lastIndex) "Today" else
+                            SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(requireNotNull(date))
+                        Text("$label  /  ${day.totalMl} ml", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            when {
+                                day.totalMl >= day.goalMl -> "Goal reached"
+                                day.totalMl == 0L -> "No drinks recorded"
+                                else -> "${day.totalMl * 100 / day.goalMl}% of goal"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -267,7 +282,7 @@ private fun buildLastSevenDaysSummaries(
             add(Calendar.DAY_OF_YEAR, -daysAgo)
         }
         val key = todayDateKey(cal.timeInMillis)
-        val label = if (daysAgo == 0) "Today" else dayFmt.format(cal.time)
+        val label = dayFmt.format(cal.time).take(1)
         result.add(
             DailyHydrationSummary(
                 dateKey = key,
@@ -280,19 +295,20 @@ private fun buildLastSevenDaysSummaries(
     return result
 }
 
-private fun computeStreakDays(
+internal fun computeStreakDays(
     totalsByDate: Map<String, Long>,
-    goalMl: Long
+    goalMl: Long,
+    nowMs: Long = System.currentTimeMillis()
 ): Int {
     var streak = 0
-    val cal = Calendar.getInstance()
+    val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
     val todayKey = todayDateKey(cal.timeInMillis)
     if ((totalsByDate[todayKey] ?: 0L) >= goalMl) {
         streak++
     }
-    for (offset in 1..30) {
-        val prevCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -offset) }
-        val key = todayDateKey(prevCal.timeInMillis)
+    while (streak < totalsByDate.size) {
+        cal.add(Calendar.DAY_OF_YEAR, -1)
+        val key = todayDateKey(cal.timeInMillis)
         if ((totalsByDate[key] ?: 0L) >= goalMl) {
             streak++
         } else {

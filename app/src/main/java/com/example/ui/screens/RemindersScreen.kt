@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
-import android.app.TimePickerDialog
+import com.example.ui.components.liquidGlass
+import com.kyant.backdrop.Backdrop
+
 import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -11,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import com.example.ui.components.TimelineHeader
 import androidx.compose.foundation.verticalScroll
 import android.widget.NumberPicker
-import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -24,7 +25,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.LocalReminderSnapshot.Companion.REMINDER_MODE_BOTH
 import com.example.data.LocalReminderSnapshot.Companion.REMINDER_MODE_INTERVAL
 import com.example.data.LocalReminderSnapshot.Companion.REMINDER_MODE_NONE
@@ -43,6 +43,7 @@ private data class AlertRow(val start: Long, val window: IntervalWindow? = null)
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun RemindersScreen(
+    wallpaper: Backdrop,
     settings: UserSettings,
     nextReminderEpochMs: Long,
     hasNotificationPermission: Boolean,
@@ -161,8 +162,6 @@ fun RemindersScreen(
             TimelineHeader(
                 title = "Alerts",
                 caption = status,
-                image = R.drawable.img_reminders_art,
-                imageDescription = null,
                 settingsIcon = Icons.Outlined.Tune,
                 settingsDescription = "Notification settings",
                 onSettings = { editor = Editor.Options }
@@ -209,7 +208,7 @@ fun RemindersScreen(
         }
         item {
             Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Daily timeline", Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge, color = scheme.onBackground)
+                Text("Daily timeline", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = scheme.onBackground)
                 Button(onClick = { openEditor(Editor.Add) }) {
                     Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
@@ -236,8 +235,9 @@ fun RemindersScreen(
                     drawCircle(scheme.primary, 5.dp.toPx(), Offset(x, center.y))
                 }
                 Surface(onClick = { openEditor(if (row.window != null) Editor.Window else Editor.Fixed, row.start, row.window) },
-                    color = if (row.window != null) scheme.primaryContainer else scheme.surface,
-                    shape = MaterialTheme.shapes.medium, modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
+                    color = if (row.window != null) scheme.primaryContainer.copy(.38f) else scheme.surface.copy(.24f),
+                    contentColor = scheme.onSurface,
+                    shape = MaterialTheme.shapes.large, modifier = Modifier.weight(1f).padding(vertical = 4.dp).liquidGlass(wallpaper, MaterialTheme.shapes.large)) {
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(if (row.window != null) "${label(row.start)} – ${label(row.window.end)}" else label(row.start),

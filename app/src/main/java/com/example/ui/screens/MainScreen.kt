@@ -7,13 +7,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -147,6 +143,7 @@ fun MainScreen(
 
     var selectedTab by remember { mutableStateOf(MainTab.TODAY) }
     var showSettings by remember { mutableStateOf(false) }
+    var logDayUtc by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
     var showManageVessels by remember { mutableStateOf(false) }
     val themePrefs = remember(context) {
         context.getSharedPreferences("pulse_theme_prefs", android.content.Context.MODE_PRIVATE)
@@ -195,6 +192,7 @@ fun MainScreen(
         }
         val bgColor = MaterialTheme.colorScheme.background
         val currentBgColor by rememberUpdatedState(bgColor)
+        val wallpaper = rememberLayerBackdrop()
         val rootBackdrop = rememberLayerBackdrop {
             drawRect(currentBgColor)
             drawContent()
@@ -207,7 +205,7 @@ fun MainScreen(
         ) {
             val useRail = maxWidth >= 600.dp
             val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            val bottomContentPadding = if (!useRail && !showSettings) {
+            val bottomContentPadding = if (!useRail && !showSettings && !showManageVessels) {
                 100.dp + navBarBottomInset
             } else {
                 24.dp + navBarBottomInset
@@ -218,6 +216,7 @@ fun MainScreen(
                     .fillMaxSize()
                     .layerBackdrop(rootBackdrop)
             ) {
+                com.example.ui.components.WaterLight(Modifier.layerBackdrop(wallpaper))
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
@@ -227,7 +226,7 @@ fun MainScreen(
                             )
                         )
                 ) {
-                    if (useRail && !showSettings) {
+                    if (useRail && !showSettings && !showManageVessels) {
                         NavigationRail(
                             containerColor = Color.Transparent,
                             modifier = Modifier
@@ -286,36 +285,17 @@ fun MainScreen(
                             AnimatedContent(
                                 targetState = showSettings to showManageVessels,
                                 transitionSpec = {
-                                    val entering = targetState.first || targetState.second
-                                    if (entering) {
-                                        (slideInHorizontally(
-                                            animationSpec = spring(
-                                                dampingRatio = 0.84f,
-                                                stiffness = Spring.StiffnessMediumLow
-                                            ),
-                                            initialOffsetX = { it / 3 }
-                                        ) + scaleIn(initialScale = 0.96f, animationSpec = tween(240)) + fadeIn(tween(240))) togetherWith
-                                            (slideOutHorizontally(
-                                                targetOffsetX = { -it / 5 }
-                                            ) + scaleOut(targetScale = 0.96f, animationSpec = tween(180)) + fadeOut(tween(170)))
-                                    } else {
-                                        (slideInHorizontally(
-                                            animationSpec = spring(
-                                                dampingRatio = 0.84f,
-                                                stiffness = Spring.StiffnessMediumLow
-                                            ),
-                                            initialOffsetX = { -it / 3 }
-                                        ) + scaleIn(initialScale = 0.96f, animationSpec = tween(240)) + fadeIn(tween(240))) togetherWith
-                                            (slideOutHorizontally(
-                                                targetOffsetX = { it / 3 }
-                                            ) + scaleOut(targetScale = 0.96f, animationSpec = tween(180)) + fadeOut(tween(170)))
-                                    }
+                                    val direction = if (targetState.first || targetState.second) 1 else -1
+                                    (slideInHorizontally(tween(260)) { direction * it / 7 } +
+                                        fadeIn(tween(195))) togetherWith
+                                        (slideOutHorizontally(tween(185)) { -direction * it / 12 } +
+                                            fadeOut(tween(140)))
                                 },
                                 label = "settings_subscreen_transition"
                             ) { (inSettings, inManageVessels) ->
                                 if (inSettings) {
                                     SettingsScreen(
-                                        backdrop = rootBackdrop,
+                                        backdrop = wallpaper,
                                         settings = settings,
                                         bottomContentPadding = bottomContentPadding,
                                         onBack = { showSettings = false },
@@ -330,7 +310,7 @@ fun MainScreen(
                                     )
                                 } else if (inManageVessels) {
                                     ManageVesselsScreen(
-                                        backdrop = rootBackdrop,
+                                        backdrop = wallpaper,
                                         bottomContentPadding = bottomContentPadding,
                                         onBack = { showManageVessels = false }
                                     )
@@ -357,40 +337,32 @@ fun MainScreen(
                                             )
                                         },
                                         transitionSpec = {
-                                            val forward = targetState.ordinal > initialState.ordinal
-                                            (slideInHorizontally(
-                                                animationSpec = spring(
-                                                    dampingRatio = 0.84f,
-                                                    stiffness = Spring.StiffnessMediumLow
-                                                ),
-                                                initialOffsetX = { width -> if (forward) width / 4 else -width / 4 }
-                                            ) + scaleIn(initialScale = 0.97f, animationSpec = tween(220)) + fadeIn(tween(220))) togetherWith
-                                                (slideOutHorizontally(
-                                                    animationSpec = spring(
-                                                        dampingRatio = 0.9f,
-                                                        stiffness = Spring.StiffnessMediumLow
-                                                    ),
-                                                    targetOffsetX = { width -> if (forward) -width / 5 else width / 5 }
-                                                ) + scaleOut(targetScale = 0.97f, animationSpec = tween(160)) + fadeOut(tween(160)))
+                                            val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                                            (slideInHorizontally(tween(220)) { direction * it / 14 } +
+                                                fadeIn(tween(165))) togetherWith
+                                                (slideOutHorizontally(tween(155)) { -direction * it / 18 } +
+                                                    fadeOut(tween(115)))
                                         },
                                         label = "tab_slide_transition"
                                     ) { tab ->
                                         when (tab) {
                                             MainTab.TODAY -> TodayScreen(
+                                                wallpaper = wallpaper,
                                                 settings = settings,
                                                 logs = logs,
                                                 nextReminderEpochMs = nextReminderEpochMs,
                                                 hasNotificationPermission = hasNotificationPermission,
                                                 bottomContentPadding = bottomContentPadding,
-                                                onLogWater = { amountMl, drinkType ->
-                                                    viewModel.logWater(amountMl, drinkType)
-                                                },
+                                                logDayUtc = logDayUtc,
+                                                onLogDayChange = { logDayUtc = it },
+                                                onLogWater = viewModel::logWater,
                                                 onDeleteLog = { logId -> viewModel.deleteLog(logId) },
                                                 onOpenRemindersTab = { selectedTab = MainTab.REMINDERS },
                                                 onOpenManageVessels = { showManageVessels = true }
                                             )
 
                                             MainTab.REMINDERS -> RemindersScreen(
+                                                wallpaper = wallpaper,
                                                 settings = settings,
                                                 nextReminderEpochMs = nextReminderEpochMs,
                                                 hasNotificationPermission = hasNotificationPermission,
@@ -406,6 +378,7 @@ fun MainScreen(
                                             )
 
                                             MainTab.HISTORY -> HistoryScreen(
+                                                wallpaper = wallpaper,
                                                 settings = settings,
                                                 logs = logs,
                                                 bottomContentPadding = bottomContentPadding,
@@ -429,8 +402,8 @@ fun MainScreen(
 
             AnimatedVisibility(
                 visible = !useRail && !showSettings && !showManageVessels,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(200)),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(160)),
+                enter = slideInVertically(tween(235)) { it / 3 } + fadeIn(tween(175)),
+                exit = slideOutVertically(tween(165)) { it / 3 } + fadeOut(tween(135)),
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
                 FloatingPillNavigationBar(

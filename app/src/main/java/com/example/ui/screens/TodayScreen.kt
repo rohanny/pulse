@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.LocalIsNoir
+import com.example.ui.components.liquidGlass
+import com.kyant.backdrop.Backdrop
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -10,13 +14,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,26 +31,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import com.example.ui.components.TimelineHeader
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Today
+import androidx.compose.runtime.key
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,13 +62,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -81,17 +76,8 @@ import com.example.model.WaterLog
 import com.example.model.todayDateKey
 import com.example.ui.components.StaggeredEntrance
 import com.example.ui.components.WaterWaveGauge
-import com.example.ui.components.pressBounce
-import com.example.ui.theme.AquaGlow
-import com.kyant.backdrop.Backdrop
 import com.example.ui.theme.MonochromePhotoFilter
 import com.example.ui.theme.LocalIsDarkTheme
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -167,32 +153,35 @@ internal fun saveVessels(context: android.content.Context, vessels: List<VesselP
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodayScreen(
+    wallpaper: Backdrop,
     settings: UserSettings,
     logs: List<WaterLog>,
     nextReminderEpochMs: Long,
     hasNotificationPermission: Boolean,
     bottomContentPadding: Dp,
-    onLogWater: (Long, DrinkType) -> Unit,
+    logDayUtc: Long?,
+    onLogDayChange: (Long?) -> Unit,
+    onLogWater: (Long, DrinkType, Long) -> Unit,
     onDeleteLog: (Long) -> Unit,
     onOpenRemindersTab: () -> Unit,
-    onOpenManageVessels: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenManageVessels: () -> Unit = {}
 ) {
-    val todayKey = remember { todayDateKey() }
-    var selectedLogDateMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val todayKey = todayDateKey(nowMs)
+    val utc = java.util.TimeZone.getTimeZone("UTC")
+    val local = java.util.TimeZone.getDefault()
+    val selectedLogDateMs = logDayUtc?.let { calendarDay(it, utc, local) } ?: nowMs
     var showDatePicker by remember { mutableStateOf(false) }
-    val selectedLogKey = remember(selectedLogDateMs) { todayDateKey(selectedLogDateMs) }
-    val todayLogs = remember(logs, todayKey) {
-        logs.filter { it.dateKey == todayKey }
-    }
+    val selectedLogKey = todayDateKey(selectedLogDateMs)
+    val isToday = selectedLogKey == todayKey
     val displayedLogs = remember(logs, selectedLogKey) {
         logs.filter { it.dateKey == selectedLogKey }
     }
-    val todayTotalMl = remember(todayLogs) {
-        todayLogs.sumOf { it.amountMl }
-    }
+    val selectedTotalMl = remember(displayedLogs) { displayedLogs.sumOf { it.amountMl } }
+    val dateLabel = if (isToday) "Today" else
+        SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(selectedLogDateMs))
 
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(15_000L)
@@ -201,8 +190,16 @@ fun TodayScreen(
     }
 
     val context = androidx.compose.ui.platform.LocalContext.current
-    var vessels by remember { mutableStateOf(loadVessels(context)) }
-    var showManageDialog by remember { mutableStateOf(false) }
+    val vessels = remember(context) { loadVessels(context) }
+    val scheme = MaterialTheme.colorScheme
+    val remaining = (settings.dailyGoalMl - selectedTotalMl).coerceAtLeast(0L)
+    val percent = (selectedTotalMl * 100 / settings.dailyGoalMl.coerceAtLeast(1)).coerceIn(0, 100)
+    val alert = when {
+        !settings.remindersEnabled -> "Alerts paused"
+        !hasNotificationPermission -> "Allow alerts"
+        nextReminderEpochMs > nowMs -> "Next " + android.text.format.DateFormat.getTimeFormat(context).format(Date(nextReminderEpochMs))
+        else -> "Alerts on"
+    }
 
     LazyColumn(
         modifier = modifier
@@ -217,155 +214,73 @@ fun TodayScreen(
     ) {
         item {
             StaggeredEntrance(index = 0) {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(140.dp)
-                ) {
-                    val heroBackdrop = rememberLayerBackdrop()
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .layerBackdrop(heroBackdrop)
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_today_hero),
-                                colorFilter = if (LocalIsDarkTheme.current) MonochromePhotoFilter else null,
-                                contentDescription = "Misty alpine pine forest and mountain ridges at dawn",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = 0.34f))
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 20.dp, vertical = 18.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Bottom
-                        ) {
-                            Column {
-                                Text(
-                                    text = SimpleDateFormat("EEEE, MMM d", Locale.US)
-                                        .format(Date())
-                                        .uppercase(Locale.US),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.82f)
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Hydration",
-                                    style = MaterialTheme.typography.headlineLarge,
-                                    color = Color.White
-                                )
-                            }
-
-                            MinimalReminderStatus(
-                                backdrop = heroBackdrop,
-                                remindersEnabled = settings.remindersEnabled,
-                                hasPermission = hasNotificationPermission,
-                                nextReminderEpochMs = nextReminderEpochMs,
-                                nowMs = nowMs,
-                                onClick = onOpenRemindersTab
-                            )
-                        }
-                    }
-                }
+                TimelineHeader(
+                    title = dateLabel,
+                    caption = if (isToday) {
+                        SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(nowMs)) + "  \u00b7  " + alert
+                    } else {
+                        SimpleDateFormat("EEEE, yyyy", Locale.getDefault()).format(Date(selectedLogDateMs))
+                    },
+                    settingsIcon = if (isToday) Icons.Filled.Notifications else Icons.Filled.Today,
+                    settingsDescription = if (isToday) "Open reminders" else "Return to today",
+                    onSettings = { if (isToday) onOpenRemindersTab() else onLogDayChange(null) }
+                )
             }
         }
-
         item {
             StaggeredEntrance(index = 1) {
-                Column {
-                    Spacer(modifier = Modifier.height(24.dp))
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        WaterWaveGauge(
-                            currentMl = todayTotalMl,
-                            goalMl = settings.dailyGoalMl
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        val remaining = (settings.dailyGoalMl - todayTotalMl).coerceAtLeast(0L)
-                        AnimatedContent(
-                            targetState = remaining == 0L,
-                            transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
-                            label = "goal_remaining_label"
-                        ) { reached ->
-                            Text(
-                                text = if (!reached) {
-                                    "$remaining ml left today"
-                                } else {
-                                    "Daily goal reached"
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                Surface(
+                    Modifier.fillMaxWidth().padding(top = 16.dp).liquidGlass(wallpaper),
+                    shape = RoundedCornerShape(28.dp),
+                    color = androidx.compose.ui.graphics.Color.Transparent
+                ) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        key(selectedLogKey) {
+                            WaterWaveGauge(selectedTotalMl, settings.dailyGoalMl, Modifier.weight(1.3f))
+                        }
+                        Column(Modifier.weight(1f).padding(start = 10.dp, end = 4.dp)) {
+                            Text("Daily goal", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+                            Text("$percent%", style = MaterialTheme.typography.headlineLarge, color = scheme.primary)
+                            Spacer(Modifier.height(10.dp))
+                            Text(if (remaining == 0L) "Goal reached" else "$remaining ml left",
+                                style = MaterialTheme.typography.titleMedium)
+                            Text(when (displayedLogs.size) {
+                                0 -> "No drinks yet"
+                                1 -> "1 drink"
+                                else -> "${displayedLogs.size} drinks"
+                            }, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                         }
                     }
-                    Spacer(modifier = Modifier.height(24.dp))
                 }
             }
         }
-
         item {
             StaggeredEntrance(index = 2) {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Quick add",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        TextButton(
-                            onClick = onOpenManageVessels,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("custom_drink_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
+                Column(Modifier.padding(vertical = 12.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (isToday) "Quick add" else "Add to $dateLabel", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                        TextButton(onClick = onOpenManageVessels, modifier = Modifier.testTag("manage_vessels_button")) {
                             Text("Manage")
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        vessels.forEachIndexed { idx, preset ->
-                            StaggeredEntrance(
-                                index = 2 + idx,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                MinimalQuickAddButton(
-                                    preset = preset,
-                                    onClick = { onLogWater(preset.amountMl, DrinkType.WATER) },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val minWidth = 76.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+                        val capacity = (maxWidth / minWidth).toInt().coerceIn(1, 4)
+                        val rows = (vessels.size + capacity - 1) / capacity
+                        val columns = (vessels.size + rows - 1) / rows
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            vessels.chunked(columns).forEach { group ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    group.forEach { preset ->
+                                        MinimalQuickAddButton(wallpaper, preset, {
+                                            onLogWater(preset.amountMl, preset.drinkType, selectedLogDateMs)
+                                        }, Modifier.weight(1f))
+                                    }
+                                    repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
+                                }
                             }
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(24.dp))
                 }
             }
         }
@@ -378,14 +293,9 @@ fun TodayScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val dateLabel = if (selectedLogKey == todayKey) {
-                            "Today"
-                        } else {
-                            SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(selectedLogDateMs))
-                        }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "Log",
+                                text = "Drink log",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onBackground
                             )
@@ -434,7 +344,7 @@ fun TodayScreen(
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.img_empty_hydration),
-                            colorFilter = if (LocalIsDarkTheme.current) MonochromePhotoFilter else null,
+                            colorFilter = if (LocalIsDarkTheme.current || LocalIsNoir.current) MonochromePhotoFilter else null,
                             contentDescription = "Smooth river pebbles stacked beside forest moss in morning light",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -450,7 +360,7 @@ fun TodayScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Tap any vessel above to record your first drink.",
+                                text = if (selectedLogKey == todayKey) "Choose a drink above to get started." else "No drinks recorded on this date.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -487,18 +397,10 @@ fun TodayScreen(
                 0L
             }
         }
-        val installDayStartMs = remember(installTimeMs) {
-            java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
-                timeInMillis = installTimeMs
-                set(java.util.Calendar.HOUR_OF_DAY, 0)
-                set(java.util.Calendar.MINUTE, 0)
-                set(java.util.Calendar.SECOND, 0)
-                set(java.util.Calendar.MILLISECOND, 0)
-            }.timeInMillis
-        }
-        val todayEndMs = remember { System.currentTimeMillis() + 86_400_000L }
+        val installDayStartMs = calendarDay(installTimeMs, local, utc)
+        val todayEndMs = calendarDay(nowMs, local, utc)
         val datePickerState = androidx.compose.material3.rememberDatePickerState(
-            initialSelectedDateMillis = selectedLogDateMs,
+            initialSelectedDateMillis = calendarDay(selectedLogDateMs, local, utc),
             selectableDates = object : SelectableDates {
                 override fun isSelectableDate(utcTimeMillis: Long): Boolean {
                     return utcTimeMillis in installDayStartMs..todayEndMs
@@ -510,7 +412,9 @@ fun TodayScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        datePickerState.selectedDateMillis?.let { selectedLogDateMs = it }
+                        datePickerState.selectedDateMillis?.let { day ->
+                            onLogDayChange(day.takeUnless { it == todayEndMs })
+                        }
                         showDatePicker = false
                     }
                 ) {
@@ -527,91 +431,11 @@ fun TodayScreen(
         }
     }
 
-    if (showManageDialog) {
-        ManageVesselsDialog(
-            vessels = vessels,
-            onDismiss = { showManageDialog = false },
-            onSaveVessels = { updated ->
-                vessels = updated
-                saveVessels(context, updated)
-            }
-        )
-    }
-}
-
-@Composable
-private fun MinimalReminderStatus(
-    backdrop: Backdrop,
-    remindersEnabled: Boolean,
-    hasPermission: Boolean,
-    nextReminderEpochMs: Long,
-    nowMs: Long,
-    onClick: () -> Unit
-) {
-    val active = remindersEnabled && hasPermission
-    val label = when {
-        !remindersEnabled -> "Paused"
-        !hasPermission -> "Allow alerts"
-        nextReminderEpochMs > nowMs -> {
-            val minsLeft = ((nextReminderEpochMs - nowMs) / 60_000L).coerceAtLeast(1L)
-            if (minsLeft < 180) "In ${minsLeft}m" else SimpleDateFormat("h:mm a", Locale.US).format(Date(nextReminderEpochMs))
-        }
-        else -> "Active"
-    }
-
-    val interactionSource = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .pressBounce(interactionSource, pressedScale = 0.93f)
-            .minimumInteractiveComponentSize()
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { CircleShape },
-                effects = {
-                    vibrancy()
-                    blur(8f.dp.toPx())
-                    lens(10f.dp.toPx(), 22f.dp.toPx())
-                },
-                onDrawSurface = {
-                    drawRect(Color.White.copy(alpha = 0.14f))
-                }
-            )
-            .border(1.dp, Color.White.copy(alpha = 0.48f), CircleShape)
-            .clip(CircleShape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .testTag("reminder_status_chip"),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (active && com.example.ui.theme.LocalIsDarkTheme.current) MaterialTheme.colorScheme.primary
-                        else if (active) AquaGlow
-                        else Color.White.copy(alpha = 0.45f)
-                    )
-            )
-            Spacer(modifier = Modifier.width(7.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White
-            )
-        }
-    }
 }
 
 @Composable
 private fun MinimalQuickAddButton(
+    wallpaper: Backdrop,
     preset: VesselPreset,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -619,9 +443,9 @@ private fun MinimalQuickAddButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
+        targetValue = if (pressed) 0.96f else 1f,
         animationSpec = spring(
-            dampingRatio = 0.65f,
+            dampingRatio = 0.82f,
             stiffness = Spring.StiffnessMedium
         ),
         label = "quick_add_scale_${preset.amountMl}"
@@ -630,15 +454,15 @@ private fun MinimalQuickAddButton(
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .38f),
+        shape = RoundedCornerShape(20.dp),
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             .minimumInteractiveComponentSize()
+            .liquidGlass(wallpaper, RoundedCornerShape(20.dp))
             .testTag("quick_add_${preset.amountMl}")
     ) {
         Column(
@@ -649,17 +473,17 @@ private fun MinimalQuickAddButton(
                 painter = painterResource(id = preset.iconRes),
                 contentDescription = preset.label,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(26.dp)
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "+${preset.amountMl}",
+                text = "${preset.amountMl} ml",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "ml",
+                text = if (preset.drinkType == DrinkType.WATER) preset.label else preset.drinkType.displayName,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -736,257 +560,11 @@ private fun MinimalWaterLogRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ManageVesselsDialog(
-    vessels: List<VesselPreset>,
-    onDismiss: () -> Unit,
-    onSaveVessels: (List<VesselPreset>) -> Unit
-) {
-    var editing by remember { mutableStateOf<VesselPreset?>(null) }
-    var isAdding by remember { mutableStateOf(false) }
-
-    if (isAdding || editing != null) {
-        val target = editing
-        var labelText by remember(target) { mutableStateOf(target?.label ?: "") }
-        var amountText by remember(target) { mutableStateOf(target?.amountMl?.toString() ?: "330") }
-        var selectedIconKey by remember(target) { mutableStateOf(target?.iconKey ?: "glass") }
-        var selectedType by remember(target) { mutableStateOf(target?.drinkType ?: DrinkType.WATER) }
-
-        AlertDialog(
-            onDismissRequest = {
-                editing = null
-                isAdding = false
-            },
-            title = { Text(if (isAdding) "Add vessel" else "Edit vessel") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = labelText,
-                        onValueChange = { labelText = it },
-                        label = { Text("Name (e.g. Diet Coke)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = amountText,
-                        onValueChange = { amountText = it.filter(Char::isDigit).take(4) },
-                        label = { Text("Amount (ml)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text("Icon", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        VESSEL_ICONS.forEach { (key, resId) ->
-                            val selected = selectedIconKey == key
-                            Surface(
-                                onClick = { selectedIconKey = key },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.size(44.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        painter = painterResource(id = resId),
-                                        contentDescription = key,
-                                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Text("Drink type", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        DrinkType.entries.forEach { type ->
-                            FilterChip(
-                                selected = selectedType == type,
-                                onClick = { selectedType = type },
-                                label = { Text(type.name.lowercase().replaceFirstChar { it.uppercase() }) }
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                val amount = amountText.toLongOrNull() ?: 0L
-                val cleanLabel = labelText.trim()
-                Button(
-                    onClick = {
-                        val updatedItem = VesselPreset(
-                            id = target?.id ?: java.util.UUID.randomUUID().toString(),
-                            amountMl = amount,
-                            iconKey = selectedIconKey,
-                            label = cleanLabel,
-                            drinkType = selectedType
-                        )
-                        val nextList = if (isAdding) {
-                            vessels + updatedItem
-                        } else {
-                            vessels.map { if (it.id == updatedItem.id) updatedItem else it }
-                        }
-                        onSaveVessels(nextList)
-                        editing = null
-                        isAdding = false
-                    },
-                    enabled = cleanLabel.isNotEmpty() && amount in 10L..3000L
-                ) {
-                    Text("Save")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    editing = null
-                    isAdding = false
-                }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    } else {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text("Manage vessels") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    vessels.forEach { vessel ->
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = vessel.iconRes),
-                                    contentDescription = vessel.label,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = vessel.label,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "${vessel.amountMl} ml · ${vessel.drinkType.name.lowercase().replaceFirstChar { it.uppercase() }}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                TextButton(onClick = { editing = vessel }) {
-                                    Text("Edit")
-                                }
-                                if (vessels.size > 1) {
-                                    TextButton(onClick = {
-                                        onSaveVessels(vessels.filter { it.id != vessel.id })
-                                    }) {
-                                        Text("Remove", color = MaterialTheme.colorScheme.error)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = { isAdding = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Add vessel")
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = onDismiss) {
-                    Text("Done")
-                }
-            }
-        )
-    }
-}
-
-@Composable
-private fun CustomDrinkDialog(
-    defaultCupMl: Long,
-    onDismiss: () -> Unit,
-    onConfirm: (Long, DrinkType) -> Unit
-) {
-    var amountText by remember { mutableStateOf(defaultCupMl.toString()) }
-    var selectedType by remember { mutableStateOf(DrinkType.WATER) }
-    var validationError by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = "Custom amount",
-                style = MaterialTheme.typography.titleLarge
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = { input ->
-                        amountText = input.filter { it.isDigit() }.take(4)
-                        validationError = null
-                    },
-                    label = { Text("Milliliters") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    isError = validationError != null,
-                    supportingText = validationError?.let { { Text(it) } },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("custom_amount_input")
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DrinkType.entries.chunked(2).forEach { rowTypes ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            rowTypes.forEach { type ->
-                                FilterChip(
-                                    selected = selectedType == type,
-                                    onClick = { selectedType = type },
-                                    label = { Text(type.displayName) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val parsed = amountText.toLongOrNull()
-                    if (parsed == null || parsed !in 10L..5000L) {
-                        validationError = "Enter 10 to 5000 ml"
-                    } else {
-                        onConfirm(parsed, selectedType)
-                    }
-                },
-                modifier = Modifier.testTag("confirm_custom_drink_button")
-            ) {
-                Text("Add")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        }
-    )
+// Material date pickers represent a calendar date as midnight UTC.
+internal fun calendarDay(ms: Long, from: java.util.TimeZone, to: java.util.TimeZone): Long {
+    val date = java.util.Calendar.getInstance(from).apply { timeInMillis = ms }
+    return java.util.Calendar.getInstance(to).apply {
+        clear()
+        set(date.get(java.util.Calendar.YEAR), date.get(java.util.Calendar.MONTH), date.get(java.util.Calendar.DAY_OF_MONTH))
+    }.timeInMillis
 }

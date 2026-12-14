@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.theme.LocalIsNoir
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -137,10 +138,11 @@ fun SplashOverlay(
             label = "splash_particle_drift"
         )
 
-        val accent = if (LocalIsDarkTheme.current) MaterialTheme.colorScheme.primary else AquaGlow
+        val noir = LocalIsNoir.current
+        val accent = if (noir) Color.White else if (LocalIsDarkTheme.current) MaterialTheme.colorScheme.primary else AquaGlow
         val splashInk = if (LocalIsDarkTheme.current) MaterialTheme.colorScheme.onSurface else Color(0xFFEAF2F7)
         val goalColor = MaterialTheme.colorScheme.tertiary
-        val splashBg = if (LocalIsDarkTheme.current) MaterialTheme.colorScheme.background else colorResource(id = R.color.splash_bg)
+        val splashBg = if (noir) Color.Black else if (LocalIsDarkTheme.current) MaterialTheme.colorScheme.background else colorResource(id = R.color.splash_bg)
         val backdrop = rememberLayerBackdrop {
             drawRect(splashBg)
             drawContent()

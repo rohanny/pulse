@@ -1,100 +1,64 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import com.example.ui.theme.LocalIsNoir
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.dp
-import com.example.ui.theme.MonochromePhotoFilter
-import com.example.ui.theme.LocalIsDarkTheme
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import androidx.annotation.DrawableRes
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun TimelineHeader(
     title: String,
     caption: String,
-    @DrawableRes image: Int,
-    imageDescription: String?,
     settingsIcon: ImageVector,
     settingsDescription: String,
     onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
     settingsModifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(132.dp)
-    ) {
-        val heroBackdrop = rememberLayerBackdrop()
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .layerBackdrop(heroBackdrop)
-            ) {
-                Image(
-                    painter = painterResource(id = image),
-                    colorFilter = if (LocalIsDarkTheme.current) MonochromePhotoFilter else null,
-                    contentDescription = imageDescription,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.34f))
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = caption,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.82f)
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = Color.White
-                    )
+    val noir = LocalIsNoir.current
+    val accent = MaterialTheme.colorScheme.primary
+    Surface(modifier = modifier, shape = RoundedCornerShape(26.dp), color = if (noir) Color.Black else Color(0xFF082844)) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 118.dp)) {
+            Canvas(Modifier.matchParentSize()) {
+                val w = size.width
+                val h = size.height
+                drawRect(Brush.linearGradient(if (noir) listOf(Color.Black, Color(0xFF454545)) else listOf(Color(0xFF071D37), lerp(Color(0xFF123653), accent, .55f))))
+                val sun = Offset(.77f * w, .76f * h)
+                drawCircle(Color.White.copy(.07f), 54.dp.toPx(), sun)
+                drawCircle(if (noir) Color.White else Color(0xFFFFDBA9), 31.dp.toPx(), sun)
+                repeat(3) { i ->
+                    val y = h * (.83f + .075f * i)
+                    val path = Path().apply {
+                        moveTo(0f, y)
+                        cubicTo(.42f*w, y+.17f*h, .61f*w, y-.36f*h, w, y-.08f*h)
+                        lineTo(w, h)
+                        lineTo(0f, h)
+                        close()
+                    }
+                    drawPath(path, if (noir) lerp(Color.LightGray, Color.DarkGray, i*.45f) else lerp(Color(0xFF75E2EB), Color(0xFF094378), i*.44f))
                 }
-
-                HeaderSettingsButton(
-                    heroBackdrop, settingsIcon, settingsDescription, onSettings,
-                    settingsModifier
-                )
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 14.dp, bottom = 38.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f).padding(end = 14.dp)) {
+                    Text(caption, style = MaterialTheme.typography.labelMedium, color = Color.White)
+                    Text(title, style = MaterialTheme.typography.headlineLarge, color = Color.White)
+                }
+                IconButton(onClick = onSettings, modifier = settingsModifier.background(if (noir) Color.Black.copy(.4f) else Color(0x66071D37), CircleShape)) {
+                    Icon(settingsIcon, settingsDescription, tint = Color.White)
+                }
             }
         }
     }

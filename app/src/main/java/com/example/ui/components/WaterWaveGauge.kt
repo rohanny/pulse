@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.theme.LocalIsNoir
 import android.content.Context
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -14,6 +15,9 @@ import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
@@ -91,19 +95,19 @@ fun WaterWaveGauge(
     LaunchedEffect(currentMl) {
         if (currentMl > lastObservedMl) {
             launch {
-                gaugeBounce.snapTo(1.045f)
+                gaugeBounce.animateTo(1.026f, tween(95))
                 gaugeBounce.animateTo(
                     targetValue = 1f,
-                    animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow)
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
                 )
             }
             launch {
                 pulseRadiusFactor.snapTo(0f)
                 pulseAlpha.snapTo(0.45f)
                 launch {
-                    pulseRadiusFactor.animateTo(1f, animationSpec = tween(680))
+                    pulseRadiusFactor.animateTo(1f, animationSpec = tween(530))
                 }
-                pulseAlpha.animateTo(0f, animationSpec = tween(680))
+                pulseAlpha.animateTo(0f, animationSpec = tween(530))
             }
         }
         lastObservedMl = currentMl
@@ -154,12 +158,14 @@ fun WaterWaveGauge(
     }
 
     val primaryColor = MaterialTheme.colorScheme.primary
-    val waterFill = if (com.example.ui.theme.LocalIsDarkTheme.current) com.example.ui.theme.DarkWaterBlue else primaryColor
-    val deepWater = Color(
+    val noir = LocalIsNoir.current
+    val waterFill = if (!noir && com.example.ui.theme.LocalIsDarkTheme.current) com.example.ui.theme.DarkWaterBlue else primaryColor
+    val deepWater = if (noir) Color.Gray else Color(
         red = waterFill.red * 0.62f,
         green = waterFill.green * 0.72f,
         blue = (waterFill.blue * 0.95f + 0.05f).coerceAtMost(1f)
     )
+    val gaugeTint = MaterialTheme.colorScheme.primaryContainer
     val surfaceColor = MaterialTheme.colorScheme.surface
     val fluidPath = remember { Path() }
     val highlightPath = remember { Path() }
@@ -195,7 +201,7 @@ fun WaterWaveGauge(
                 }
 
                 drawCircle(
-                    color = surfaceColor,
+                    color = gaugeTint,
                     radius = radius,
                     center = center
                 )
@@ -284,7 +290,7 @@ fun WaterWaveGauge(
             ) {
                 Text(
                     text = "$animatedDisplayMl",
-                    style = MaterialTheme.typography.displayLarge,
+                    style = if (gaugeSize < 180.dp) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displayLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -430,6 +436,8 @@ private class ContourPathSink(
 @Composable
 fun WeeklyHydrationBarChart(
     summaries: List<DailyHydrationSummary>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -457,7 +465,7 @@ fun WeeklyHydrationBarChart(
         anim
     }
 
-    Column(modifier = modifier.fillMaxWidth()) {
+    Box(modifier = modifier.fillMaxWidth()) {
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -466,7 +474,7 @@ fun WeeklyHydrationBarChart(
             if (summaries.isEmpty()) return@Canvas
             val count = summaries.size
             val slotWidth = size.width / count
-            val barWidth = (slotWidth * 0.34f).coerceAtMost(16.dp.toPx())
+            val barWidth = (slotWidth * 0.55f).coerceAtMost(28.dp.toPx())
             val chartHeight = size.height - 8.dp.toPx()
 
             val goalRatio = (summaries.last().goalMl.toFloat() / maxScale).coerceIn(0f, 1f)
@@ -482,13 +490,19 @@ fun WeeklyHydrationBarChart(
             summaries.forEachIndexed { index, summary ->
                 val centerX = slotWidth * index + slotWidth / 2f
                 val left = centerX - barWidth / 2f
+                drawRoundRect(
+                    color = primaryColor.copy(alpha = if (index == selectedIndex) .17f else .055f),
+                    topLeft = Offset(left, size.height - chartHeight),
+                    size = Size(barWidth, chartHeight),
+                    cornerRadius = CornerRadius(barWidth / 2f)
+                )
                 val fillRatio = (summary.totalMl.toFloat() / maxScale).coerceIn(0f, 1f) * barMultipliers[index]
                 val barHeight = (chartHeight * fillRatio).coerceAtLeast(if (summary.totalMl > 0) 4.dp.toPx() else 2.dp.toPx())
                 val metGoal = summary.totalMl >= summary.goalMl
                 val barColor = when {
                     summary.totalMl == 0L -> goalLineColor.copy(alpha = 0.55f)
                     metGoal -> goalColor
-                    index == summaries.lastIndex -> primaryColor
+                    index == selectedIndex -> primaryColor
                     else -> mutedBarColor
                 }
 
@@ -501,21 +515,23 @@ fun WeeklyHydrationBarChart(
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            summaries.forEach { summary ->
+        Row(Modifier.fillMaxWidth()) {
+            summaries.forEachIndexed { index, summary ->
+                val selected = index == selectedIndex
                 Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.weight(1f)
+                    contentAlignment = Alignment.BottomCenter,
+                    modifier = Modifier.weight(1f).height(182.dp)
+                        .selectable(selected) { onSelect(index) }
+                        .semantics { contentDescription = "${summary.dateKey}, ${summary.totalMl} ml" }
                 ) {
                     Text(
                         text = summary.shortLabel,
+                        modifier = Modifier.background(
+                            if (selected) primaryColor else Color.Transparent,
+                            RoundedCornerShape(12.dp)
+                        ).padding(horizontal = 5.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

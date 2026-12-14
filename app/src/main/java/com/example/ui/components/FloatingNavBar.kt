@@ -71,13 +71,13 @@ fun FloatingPillNavigationBar(
     if (items.isEmpty()) return
 
     val isDark = LocalIsDarkTheme.current
-    val dockShape = remember { RoundedCornerShape(23.dp) }
+    val dockShape = remember { RoundedCornerShape(32.dp) }
     val glassSurfaceTint = MaterialTheme.colorScheme.surface.copy(
-        alpha = if (isDark) 0.42f else 0.36f
+        alpha = if (isDark) 0.69f else 0.73f
     )
     val glassBorderBrush = Brush.verticalGradient(
         colors = listOf(
-            Color.White.copy(alpha = if (isDark) 0.32f else 0.78f),
+            Color.White.copy(alpha = if (isDark) 0.32f else 0.92f),
             MaterialTheme.colorScheme.outline.copy(alpha = if (isDark) 0.65f else 0.70f)
         )
     )
@@ -86,14 +86,14 @@ fun FloatingPillNavigationBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 52.dp, vertical = 8.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = 240.dp)
+                .widthIn(max = 344.dp)
                 .fillMaxWidth()
-                .height(46.dp)
+                .height(64.dp)
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { dockShape },
@@ -118,8 +118,8 @@ fun FloatingPillNavigationBar(
                 val indicatorOffset by animateDpAsState(
                     targetValue = slotWidth * safeIndex,
                     animationSpec = spring(
-                        dampingRatio = 0.78f,
-                        stiffness = Spring.StiffnessMediumLow
+                        dampingRatio = 0.92f,
+                        stiffness = 540f
                     ),
                     label = "pill_indicator_offset"
                 )
@@ -127,10 +127,10 @@ fun FloatingPillNavigationBar(
                 // Sliding active pill indicator
                 Box(
                     modifier = Modifier
-                        .offset(x = indicatorOffset)
+                        .offset { androidx.compose.ui.unit.IntOffset(indicatorOffset.roundToPx(), 0) }
                         .width(slotWidth)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(29.dp))
                         .background(
                             MaterialTheme.colorScheme.primaryContainer.copy(
                                 alpha = if (isDark) 0.68f else 0.74f
@@ -139,7 +139,7 @@ fun FloatingPillNavigationBar(
                         .border(
                             width = 0.8.dp,
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
-                            shape = RoundedCornerShape(22.dp)
+                            shape = RoundedCornerShape(29.dp)
                         )
                 )
 
@@ -159,9 +159,9 @@ fun FloatingPillNavigationBar(
                             label = "nav_icon_tint_$index"
                         )
                         val iconScale by animateFloatAsState(
-                            targetValue = if (selected) 1.08f else 1.0f,
+                            targetValue = if (selected) 1.05f else 1.0f,
                             animationSpec = spring(
-                                dampingRatio = 0.65f,
+                                dampingRatio = 0.84f,
                                 stiffness = Spring.StiffnessMedium
                             ),
                             label = "nav_icon_scale_$index"
@@ -172,7 +172,7 @@ fun FloatingPillNavigationBar(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .pressBounce(interactionSource, pressedScale = 0.92f)
+                                .pressBounce(interactionSource, pressedScale = 0.965f)
                                 .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(27.dp))
                                 .clickable(
@@ -189,10 +189,10 @@ fun FloatingPillNavigationBar(
                             ) {
                                 Icon(
                                     imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                    contentDescription = item.label,
+                                    contentDescription = null,
                                     tint = iconTint,
                                     modifier = Modifier
-                                        .size(16.dp)
+                                        .size(21.dp)
                                         .graphicsLayer {
                                             scaleX = iconScale
                                             scaleY = iconScale
@@ -202,7 +202,7 @@ fun FloatingPillNavigationBar(
                                 Spacer(modifier = Modifier.height(1.dp))
                                 Text(
                                     text = item.label,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     color = iconTint,
                                     maxLines = 1,

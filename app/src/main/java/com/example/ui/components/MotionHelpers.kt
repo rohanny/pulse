@@ -15,8 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.dp
 
 @Composable
 fun StaggeredEntrance(
@@ -24,32 +23,15 @@ fun StaggeredEntrance(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val alpha = remember { Animatable(0f) }
-    val offsetY = remember { Animatable(26f) }
-
+    val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        delay((index.coerceAtLeast(0) * 48L).coerceAtMost(280L))
-        launch {
-            alpha.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 260)
-            )
-        }
-        launch {
-            offsetY.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.80f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
-        }
+        progress.animateTo(1f, tween(durationMillis = 195, delayMillis = index.coerceIn(0, 3) * 18))
     }
 
     Box(
         modifier = modifier.graphicsLayer {
-            this.alpha = alpha.value
-            this.translationY = offsetY.value
+            alpha = progress.value
+            translationY = 7.dp.toPx() * (1f - progress.value)
         }
     ) {
         content()
@@ -58,13 +40,13 @@ fun StaggeredEntrance(
 
 fun Modifier.pressBounce(
     interactionSource: InteractionSource,
-    pressedScale: Float = 0.94f
+    pressedScale: Float = 0.966f
 ): Modifier = composed {
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
         animationSpec = spring(
-            dampingRatio = 0.62f,
+            dampingRatio = 0.84f,
             stiffness = Spring.StiffnessMedium
         ),
         label = "press_bounce_scale"

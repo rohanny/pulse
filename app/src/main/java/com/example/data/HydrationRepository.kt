@@ -56,7 +56,6 @@ class HydrationRepository(
     suspend fun addWaterLog(
         amountMl: Long,
         drinkType: DrinkType,
-        dateKey: String = todayDateKey(),
         loggedAtEpochMs: Long = System.currentTimeMillis()
     ): Result<Unit> = try {
         require(amountMl in 10L..5000L) { "Amount must be between 10 and 5000 ml." }
@@ -65,7 +64,7 @@ class HydrationRepository(
             WaterLog(
                 amountMl = amountMl,
                 drinkType = drinkType.name,
-                dateKey = dateKey,
+                dateKey = todayDateKey(loggedAtEpochMs),
                 loggedAtEpochMs = loggedAtEpochMs
             )
         )

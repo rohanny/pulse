@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.LocalIsNoir
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,14 +20,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,11 +47,21 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.model.DrinkType
-import com.example.ui.theme.LocalIsDarkTheme
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
+import com.example.ui.components.GlassTitle
+import com.example.ui.components.liquidGlass
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import com.kyant.backdrop.effects.vibrancy
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -75,7 +83,7 @@ fun ManageVesselsScreen(
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.widthIn(max = 620.dp).fillMaxSize(),
         contentPadding = PaddingValues(
             start = 20.dp,
             end = 20.dp,
@@ -85,110 +93,39 @@ fun ManageVesselsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.FilledTonalIconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Manage vessels",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Text(
-                            text = "Customize quick-add drinks & sizes",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                FilledTonalButton(
-                    onClick = { isAdding = true },
-                    shape = RoundedCornerShape(50)
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
+            GlassTitle(backdrop, "Vessels", onBack) {
+                Button(onClick = { isAdding = true }) {
+                    Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text("Add")
                 }
             }
         }
-
         item {
-            Text(
-                text = "Customize your quick-add drinks and vessel sizes.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
+            Text("Quick add", Modifier.padding(start = 8.dp, top = 12.dp),
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Tap a vessel to edit its shortcut on Today.",
+                Modifier.padding(start = 8.dp, top = 3.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-
         items(vessels, key = { it.id }) { vessel ->
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                Modifier.fillMaxWidth().liquidGlass(backdrop)
+                    .clickable(onClickLabel = "Edit ${vessel.label}") { editing = vessel }
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
-                        modifier = Modifier.size(46.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painter = painterResource(id = vessel.iconRes),
-                                contentDescription = vessel.label,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = vessel.label,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "${vessel.amountMl} ml · ${vessel.drinkType.name.lowercase().replaceFirstChar { it.uppercase() }}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(onClick = { editing = vessel }) {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = "Edit ${vessel.label}",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (vessels.size > 1) {
-                        IconButton(onClick = { persist(vessels.filter { it.id != vessel.id }) }) {
-                            Icon(
-                                imageVector = Icons.Outlined.DeleteOutline,
-                                contentDescription = "Remove ${vessel.label}",
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
+                VesselOrb(vessel.iconRes, vessel.drinkType)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(vessel.label, style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold)
+                    Text(vessel.drinkType.displayName, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                Text("${vessel.amountMl} ml", Modifier.padding(horizontal = 8.dp),
+                    style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -200,7 +137,13 @@ fun ManageVesselsScreen(
         var selectedIconKey by remember(target) { mutableStateOf(target?.iconKey ?: "glass") }
         var selectedType by remember(target) { mutableStateOf(target?.drinkType ?: DrinkType.WATER) }
 
+        var confirmRemoval by remember(target) { mutableStateOf(false) }
+        val amount = amountText.toLongOrNull() ?: 0L
+        val cleanLabel = labelText.trim()
         ModalBottomSheet(
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.background,
+            shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
             onDismissRequest = {
                 editing = null
                 isAdding = false
@@ -209,19 +152,31 @@ fun ManageVesselsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .imePadding().verticalScroll(rememberScrollState())
                     .padding(horizontal = 24.dp)
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text(
-                    text = if (isAdding) "Add vessel" else "Edit vessel",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    VesselOrb(VESSEL_ICONS[selectedIconKey] ?: VESSEL_ICONS.getValue("glass"), selectedType)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (isAdding) "New vessel" else "Edit vessel",
+                            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("${selectedType.displayName}  /  $amount ml",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (target != null && vessels.size > 1) {
+                        IconButton(onClick = { confirmRemoval = true }) {
+                            Icon(Icons.Outlined.DeleteOutline, "Remove ${target.label}", tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = labelText,
                     onValueChange = { labelText = it },
-                    label = { Text("Name (e.g. Diet Coke)") },
+                    label = { Text("Vessel name") },
+                    shape = RoundedCornerShape(18.dp),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -229,12 +184,15 @@ fun ManageVesselsScreen(
                     value = amountText,
                     onValueChange = { amountText = it.filter(Char::isDigit).take(4) },
                     label = { Text("Amount (ml)") },
+                    isError = amount !in 10L..3000L,
+                    supportingText = { Text("10 to 3,000 ml") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(18.dp),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text("Icon", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     VESSEL_ICONS.forEach { (key, resId) ->
                         val selected = selectedIconKey == key
                         Surface(
@@ -255,13 +213,24 @@ fun ManageVesselsScreen(
                     }
                 }
                 Text("Drink type", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DrinkType.entries.forEach { type ->
-                        FilterChip(
-                            selected = selectedType == type,
-                            onClick = { selectedType = type },
-                            label = { Text(type.name.lowercase().replaceFirstChar { it.uppercase() }) }
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DrinkType.entries.chunked(2).forEach { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pair.forEach { type ->
+                                val active = selectedType == type
+                                Surface(
+                                    selected = active,
+                                    onClick = { selectedType = type },
+                                    shape = CircleShape,
+                                    color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(Modifier.padding(14.dp), contentAlignment = Alignment.Center) {
+                                        Text(type.displayName, style = MaterialTheme.typography.labelLarge)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
@@ -276,8 +245,6 @@ fun ManageVesselsScreen(
                     }) {
                         Text("Cancel")
                     }
-                    val amount = amountText.toLongOrNull() ?: 0L
-                    val cleanLabel = labelText.trim()
                     Button(
                         onClick = {
                             val updatedItem = VesselPreset(
@@ -299,10 +266,42 @@ fun ManageVesselsScreen(
                         enabled = cleanLabel.isNotEmpty() && amount in 10L..3000L,
                         shape = RoundedCornerShape(50)
                     ) {
-                        Text("Save")
+                        Text(if (isAdding) "Add vessel" else "Save changes")
                     }
                 }
             }
         }
+        if (confirmRemoval && target != null) {
+            AlertDialog(
+                onDismissRequest = { confirmRemoval = false },
+                title = { Text("Remove ${target.label}?") },
+                text = { Text("This removes the shortcut from Today. Your drink history stays intact.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        persist(vessels.filter { it.id != target.id })
+                        editing = null
+                    }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = { TextButton(onClick = { confirmRemoval = false }) { Text("Cancel") } }
+            )
+        }
+    }
+}
+
+@Composable
+private fun VesselOrb(icon: Int, type: DrinkType) {
+    val tone = if (LocalIsNoir.current) MaterialTheme.colorScheme.primary else when (type) {
+        DrinkType.WATER -> MaterialTheme.colorScheme.primary
+        DrinkType.SPARKLING -> Color(0xFF16ACCD)
+        DrinkType.TEA -> Color(0xFF22AB77)
+        DrinkType.ELECTROLYTE -> Color(0xFF9961E7)
+    }
+    Box(
+        Modifier.size(54.dp)
+            .background(Brush.linearGradient(listOf(Color.White.copy(.58f), tone.copy(.16f), tone.copy(.44f))), CircleShape)
+            .border(1.dp, Color.White.copy(.55f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(27.dp), tint = MaterialTheme.colorScheme.onSurface)
     }
 }

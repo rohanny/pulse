@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,22 +19,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.FormatSize
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocalDrink
-import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -53,15 +47,17 @@ import androidx.compose.ui.unit.dp
 import com.example.model.AppThemeMode
 import com.example.model.UserSettings
 import com.example.ui.components.StaggeredEntrance
-import com.example.ui.components.pressBounce
-import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.PulseColorTheme
 import kotlinx.coroutines.launch
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
+import com.example.ui.components.GlassTitle
+import com.example.ui.components.GlassChoices
+import com.example.ui.components.liquidGlass
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.Role
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -108,52 +104,16 @@ fun SettingsScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Header
         item {
-            StaggeredEntrance(index = 0) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    val backInteraction = remember { MutableInteractionSource() }
-                    androidx.compose.material3.FilledTonalIconButton(
-                        onClick = onBack,
-                        interactionSource = backInteraction,
-                        modifier = Modifier
-                            .pressBounce(backInteraction, pressedScale = 0.92f)
-                            .minimumInteractiveComponentSize()
-                            .testTag("settings_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column {
-                        Text(
-                            text = "Settings",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Text(
-                            text = "Appearance, vessels & typography",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
+            GlassTitle(backdrop, "Settings", onBack, Modifier.testTag("settings_back_button"))
         }
 
-        // Appearance & Color Theme
         item {
             StaggeredEntrance(index = 1) {
-                SettingsSection(title = "APPEARANCE") {
+                SettingsSection(title = "Appearance") {
                     SettingsCard(backdrop = backdrop) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            SettingsIconBadge(Icons.Outlined.Palette)
+                            SettingsIconBadge(Icons.Outlined.DarkMode)
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
                                 text = "Theme mode",
@@ -162,26 +122,11 @@ fun SettingsScreen(
                             )
                         }
                         Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            val currentMode = AppThemeMode.safeFromString(settings.themeMode)
-                            AppThemeMode.entries.forEach { mode ->
-                                FilterChip(
-                                    selected = currentMode == mode,
-                                    onClick = {
-                                        onUpdateSettings(
-                                            { it.copy(themeMode = mode.name) },
-                                            "${mode.label} theme applied"
-                                        )
-                                    },
-                                    label = { Text(mode.label) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("theme_mode_${mode.name.lowercase()}")
-                                )
-                            }
+                        GlassChoices(
+                            AppThemeMode.entries, AppThemeMode.safeFromString(settings.themeMode),
+                            label = { it.label }, tag = { "theme_mode_${it.name.lowercase()}" }
+                        ) { mode ->
+                            onUpdateSettings({ it.copy(themeMode = mode.name) }, "${mode.label} theme applied")
                         }
 
                         Spacer(modifier = Modifier.height(16.dp))
@@ -192,50 +137,44 @@ fun SettingsScreen(
                             SettingsIconBadge(Icons.Outlined.ColorLens)
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = "Accent palette",
+                                text = "Accent color",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Medium
                             )
                         }
                         Spacer(modifier = Modifier.height(12.dp))
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             PulseColorTheme.entries.forEach { palette ->
                                 val selected = selectedColorTheme == palette
+                                val ink = MaterialTheme.colorScheme.onSurface
                                 Column(
+                                    modifier = Modifier.selectable(selected, role = Role.RadioButton) {
+                                        onSelectColorTheme(palette)
+                                    }.padding(horizontal = 2.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Surface(
-                                        onClick = { onSelectColorTheme(palette) },
-                                        shape = CircleShape,
-                                        color = palette.primaryLight,
-                                        border = if (selected) {
-                                            BorderStroke(2.5.dp, MaterialTheme.colorScheme.onBackground)
-                                        } else {
-                                            null
-                                        },
-                                        modifier = Modifier.size(44.dp)
+                                    Box(
+                                        Modifier.size(48.dp)
+                                            .border(2.dp, if (selected) ink else Color.Transparent, CircleShape)
+                                            .padding(4.dp)
+                                            .background(
+                                                if (palette == PulseColorTheme.NOIR) Brush.linearGradient(
+                                                    0f to Color.White, .34f to Color.White, .35f to Color.Black, 1f to Color.Black
+                                                ) else Brush.linearGradient(listOf(palette.primaryDark, palette.primaryLight, palette.primaryLight)),
+                                                CircleShape
+                                            ),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        if (selected) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.Check,
-                                                    contentDescription = palette.label,
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-                                        }
+                                        if (selected) Icon(Icons.Filled.Check, null, tint = Color.White)
                                     }
-                                    Text(
-                                        text = palette.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Text(palette.label, style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        color = ink)
                                 }
                             }
                         }
@@ -263,7 +202,7 @@ fun SettingsScreen(
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    text = "Show card background on home widgets",
+                                    text = "Show a tinted panel behind the widget.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -286,42 +225,27 @@ fun SettingsScreen(
         // Hydration Defaults
         item {
             StaggeredEntrance(index = 2) {
-                SettingsSection(title = "HYDRATION") {
+                SettingsSection(title = "Hydration") {
                     SettingsCard(backdrop = backdrop) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             SettingsIconBadge(Icons.Outlined.LocalDrink)
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "Default vessel size",
+                                    text = "Quick log amount (ml)",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    text = "Used for quick-log notifications",
+                                    text = "From reminder notifications",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            DEFAULT_CUP_OPTIONS.forEach { cupMl ->
-                                FilterChip(
-                                    selected = settings.defaultCupMl == cupMl,
-                                    onClick = {
-                                        onUpdateSettings(
-                                            { it.copy(defaultCupMl = cupMl) },
-                                            "Default vessel set to $cupMl ml"
-                                        )
-                                    },
-                                    label = { Text("${cupMl}ml") },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
+                        GlassChoices(DEFAULT_CUP_OPTIONS, settings.defaultCupMl, { "$it" }) { cupMl ->
+                            onUpdateSettings({ it.copy(defaultCupMl = cupMl) }, "Default vessel set to $cupMl ml")
                         }
                     }
                 }
@@ -331,7 +255,7 @@ fun SettingsScreen(
         // Typography
         item {
             StaggeredEntrance(index = 3) {
-                SettingsSection(title = "TYPOGRAPHY") {
+                SettingsSection(title = "Display") {
                     SettingsCard(backdrop = backdrop) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -376,6 +300,15 @@ fun SettingsScreen(
                             }
                         }
                         Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            "Your daily hydration goal",
+                            modifier = Modifier.fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface.copy(.54f), RoundedCornerShape(16.dp))
+                                .padding(14.dp),
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = MaterialTheme.typography.bodyLarge.fontSize * (sliderScale / settings.textScale.coerceAtLeast(.8f))
+                            )
+                        )
                         Slider(
                             value = sliderScale,
                             onValueChange = { sliderScale = it },
@@ -397,7 +330,7 @@ fun SettingsScreen(
         // Software Update
         item {
             StaggeredEntrance(index = 4) {
-                SettingsSection(title = "SOFTWARE UPDATE") {
+                SettingsSection(title = "Software update") {
                     SettingsCard(backdrop = backdrop) {
                         val updateContext = androidx.compose.ui.platform.LocalContext.current
                         val updatePrefs = remember(updateContext) {
@@ -413,13 +346,13 @@ fun SettingsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text(
-                                    text = "LOOK FOR UPDATES",
+                                    text = "Automatic checks",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "When Pulse opens, it checks GitHub Releases for a newer version and offers it.",
+                                    text = "Check GitHub for updates when Pulse opens.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -595,10 +528,10 @@ private fun SettingsSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 4.dp)
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 8.dp)
         )
         content()
     }
@@ -609,14 +542,8 @@ private fun SettingsCard(
     backdrop: Backdrop,
     content: @Composable () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            content()
-        }
+    Column(Modifier.fillMaxWidth().liquidGlass(backdrop).padding(18.dp)) {
+        content()
     }
 }
 
@@ -624,15 +551,15 @@ private fun SettingsCard(
 private fun SettingsIconBadge(icon: ImageVector) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+        color = MaterialTheme.colorScheme.primaryContainer,
         modifier = Modifier.size(36.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
             )
         }
     }

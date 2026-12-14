@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -108,7 +109,7 @@ class HydrationViewModel(
                 } else {
                     null
                 }
-            }.collect { pair ->
+            }.distinctUntilChanged().collect { pair ->
                 if (pair != null) {
                     val (settings, todayTotal) = pair
                     val nextTrigger = reminderCoordinator.syncSchedule(settings, todayTotal)
@@ -118,20 +119,19 @@ class HydrationViewModel(
         }
     }
 
-    fun logWater(amountMl: Long, drinkType: DrinkType) {
+    fun logWater(amountMl: Long, drinkType: DrinkType, selectedDayMs: Long) {
+        val now = System.currentTimeMillis()
+        val timestamp = drinkTimestamp(selectedDayMs, now)
         viewModelScope.launch {
             val result = repository.addWaterLog(
                 amountMl = amountMl,
-                drinkType = drinkType
+                drinkType = drinkType,
+                loggedAtEpochMs = timestamp
             )
             result.onSuccess {
-                _feedbackMessage.value = "Logged +$amountMl ml ${drinkType.displayName}"
-                val settings = (settingsState.value as? UiState.Success)?.data
-                val logs = (logsState.value as? UiState.Success)?.data.orEmpty()
-                if (settings != null) {
-                    val todayTotal = logs.filter { it.dateKey == todayDateKey() }.sumOf { it.amountMl } + amountMl
-                    _nextReminderEpochMs.value = reminderCoordinator.syncSchedule(settings, todayTotal)
-                }
+                // The logs observer synchronizes reminders using today's persisted total only.
+                val suffix = if (todayDateKey(timestamp) == todayDateKey(now)) "" else " on ${todayDateKey(timestamp)}"
+                _feedbackMessage.value = "Logged +$amountMl ml ${drinkType.displayName}$suffix"
             }.onFailure { err ->
                 _feedbackMessage.value = err.localizedMessage ?: "Could not save water entry."
             }
@@ -193,4 +193,14 @@ class HydrationViewModel(
         const val TAG = "HydrationVM"
         const val STOP_TIMEOUT_MILLIS = 5000L
     }
+}
+
+// Use calendar fields so a daylight-saving change does not shift the saved date.
+internal fun drinkTimestamp(selectedDayMs: Long, nowMs: Long): Long {
+    if (todayDateKey(selectedDayMs) == todayDateKey(nowMs)) return nowMs
+    val day = java.util.Calendar.getInstance().apply { timeInMillis = selectedDayMs }
+    return java.util.Calendar.getInstance().apply {
+        timeInMillis = nowMs
+        set(day.get(java.util.Calendar.YEAR), day.get(java.util.Calendar.MONTH), day.get(java.util.Calendar.DAY_OF_MONTH))
+    }.timeInMillis
 }
